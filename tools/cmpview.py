@@ -19,7 +19,7 @@ for y in range(48):
         rgb = ((c & 3) * 85, ((c >> 2) & 3) * 85, ((c >> 4) & 3) * 85)
         for a in range(2):
             for b in range(2):
-                p = im.getpixel((64 + 2 * x + a, 24 + 2 * y + b))
+                p = im.getpixel((META["view"][0] * 8 + 2 * x + a, META["view"][1] * 8 + 2 * y + b))
                 if tuple(p[:3]) != rgb:
                     bad += 1
 print(f"view mismatch pixels: {bad}")

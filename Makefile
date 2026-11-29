@@ -5,7 +5,7 @@ DEFS    ?= -DASM_CELLS -DASM_RAYS -DASM_FLOOR -DASM_WALL -DASM_C2P -DASM_SHOW -D
 CFLAGS  := -mz80 -I$(DEVKIT)/include --peep-file $(DEVKIT)/include/peep-rules.txt -Isrc -Igen --opt-code-speed $(DEFS)
 LDFLAGS := -mz80 --no-std-crt0 --data-loc 0xC000 -Wl-b_GAME=0x4000
 GAMESEG := --codeseg GAME --constseg GAME
-OBJS    := core.rel music.rel render.rel render_asm.rel gen_nt.rel battle.rel menus.rel game.rel gen.rel state.rel
+OBJS    := core.rel music.rel render.rel render_asm.rel gen_nt.rel hud.rel battle.rel menus.rel game.rel gen.rel state.rel
 
 all: $(PROG).sms
 
@@ -13,7 +13,7 @@ all: $(PROG).sms
 # data in tools/content.py; gen.py checks it and compiles it to gen/
 CONTENT := tools/content.py tools/art.py
 
-gen/gen.c gen/gen_nt.c gen/gen.h: tools/gen.py $(CONTENT)
+gen/gen.c gen/gen_nt.c gen/gen.h: tools/gen.py $(CONTENT) tools/screens.txt
 	python3 tools/gen.py gen
 
 %.rel: src/%.c src/engine.h src/core.h src/game.h gen/gen.h
@@ -21,6 +21,11 @@ gen/gen.c gen/gen_nt.c gen/gen.h: tools/gen.py $(CONTENT)
 
 # game logic + its data live in ROM bank 1 (0x4000-0x7EFF)
 game.rel: src/game.c src/engine.h src/core.h gen/gen.h
+	$(CC) $(CFLAGS) $(GAMESEG) -c $< -o $@
+
+# the HUD / screens / minimap code (hud.c) lives in bank 1 too: it never runs
+# while the renderer has slot 1
+hud.rel: src/hud.c src/engine.h src/core.h src/game.h gen/gen.h
 	$(CC) $(CFLAGS) $(GAMESEG) -c $< -o $@
 
 gen.rel: gen/gen.c gen/gen.h
@@ -59,14 +64,18 @@ test: $(PROG).sms
 	smstest $(PROG).sms tests/boot.txt
 	smstest $(PROG).sms tests/title.txt | tail -1
 	python3 tests/mkexplore.py && smstest $(PROG).sms tests/explore.txt | tail -1
-	python3 tests/mkplay.py && smstest $(PROG).sms tests/playthrough.txt | tail -1
+	$(MAKE) -C tools/smstest
+	python3 tests/mkplay.py && tools/smstest/smstest $(PROG).sms tests/playthrough.txt | tail -1
 	python3 tests/mkbattle.py && smstest $(PROG).sms tests/battle.txt | tail -1
 	$(MAKE) -C tools/smstest
 	python3 tests/mkshop.py && tools/smstest/smstest $(PROG).sms tests/shop_save.txt | tail -1
+	python3 tests/mkhud.py && tools/smstest/smstest $(PROG).sms tests/hud.txt | tail -1
+	tools/smstest/smstest $(PROG).sms tests/hud_title.txt | tail -1
 	tests/sound.sh $(PROG).sms
 	tests/visual.sh $(PROG).sms
 	tests/bench.sh
 	tests/demo_content.sh | tail -1
+	tests/demo_layout.sh | tail -1
 
 clean:
 	rm -f *.rel *.ihx *.sym *.lst *.map *.noi *.lk *.asm *.rst *.sms

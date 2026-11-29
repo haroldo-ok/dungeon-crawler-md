@@ -12,6 +12,8 @@ matching code change.  To add content:
                     or a chest.
   * an event     -> add to a level's "events" (helpers below, or a raw dict
                     with a list of actions).
+  * scenery      -> add to DECOR and place it in a level's "decor".
+  * screen layout -> tools/screens.txt.
 
 `python3 tools/gen.py --check` validates everything (map reachability, event
 targets, message widths, bank and RAM budgets) without building, and
@@ -125,6 +127,22 @@ PROPS = {
     "CROWN": dict(sprite=spr_crown(), size="small"),
 }
 
+# decorations: scenery drawn like props, but fixed in place and kept in ROM
+# (no RAM per piece).  blocks: you can't walk through it (nor can monsters);
+# bump: message when you walk into it.
+DECOR = {
+    "TREE": dict(sprite=spr_tree(), size="huge", blocks=True, bump="AN OLD APPLE TREE"),
+    "COLUMN": dict(sprite=spr_column(), size="huge", blocks=True),
+    "STATUE": dict(sprite=spr_statue(), size="standing", blocks=True, bump="A STATUE OF A FORGOTTEN|KING"),
+    "BARREL": dict(sprite=spr_barrel(), size="low", blocks=True),
+    "GRAVE": dict(sprite=spr_grave(), size="low", blocks=True, bump="THE NAME HAS WORN AWAY"),
+    "CANDLES": dict(sprite=spr_candles(), size="standing"),
+    "CART": dict(sprite=spr_cart(), size="low", blocks=True, bump="A MINE CART FULL OF ORE"),
+    "CRYSTALS": dict(sprite=spr_crystals(), size="low", blocks=True),
+    "BRAZIER": dict(sprite=spr_brazier(), size="standing", blocks=True),
+    "BONES": dict(sprite=spr_bonepile(), size="small"),
+}
+
 # ============================================================================ items
 # weapons / armour: (name, bonus, price); index 0 is what you start with.
 # A shop sells the next one up, as far as its stock allows.
@@ -188,6 +206,7 @@ def spring(x, y, text):
 # map: 16x16.  Wall chars come from the theme, plus 'D' door, 'L' locked door
 # (needs a key), 'S' stairs, 'X' secret wall (press 1 to open).
 # objects: (kind, x, y, n) - n = group size for monsters (1-3).
+# decor: (kind, x, y) - scenery from DECOR.
 # shop: what a merchant on this level sells.
 LEVELS = [
     dict(id="KEEP", name="THE KEEP", theme="KEEP", music="KEEP",
@@ -218,6 +237,8 @@ LEVELS = [
          objects=[("KEY", 14, 1, 1), ("CHEST", 3, 3, 1), ("CHEST", 14, 12, 1),
                   ("SKEL", 6, 13, 1), ("SKEL", 11, 11, 2), ("BAT", 1, 10, 2), ("BAT", 10, 7, 3),
                   ("SKEL", 13, 2, 1), ("MERCHANT", 12, 9, 1)],
+         decor=[("TREE", 5, 9), ("TREE", 12, 7), ("TREE", 6, 10), ("TREE", 11, 10),
+                ("BARREL", 11, 1), ("BARREL", 11, 3)],
          shop=dict(weapons=3, armors=3, goods=["POTION", "ETHER"], inn=8)),
     dict(id="CRYPT", name="THE CRYPT", theme="CRYPT", music="CRYPT",
          map=["####W######W####",
@@ -248,6 +269,8 @@ LEVELS = [
          objects=[("CHEST", 1, 7, 1), ("CHEST", 12, 9, 1), ("MERCHANT", 13, 9, 1),
                   ("GHOST", 13, 7, 1), ("GHOST", 3, 11, 2), ("SKEL", 6, 1, 2), ("BAT", 14, 4, 3),
                   ("SKEL", 8, 13, 2), ("GHOST", 10, 3, 1)],
+         decor=[("COLUMN", 6, 7), ("COLUMN", 9, 7), ("COLUMN", 6, 9), ("COLUMN", 9, 9), ("GRAVE", 6, 8),
+                ("STATUE", 3, 9), ("CANDLES", 3, 3), ("CANDLES", 14, 9)],
          shop=dict(weapons=3, armors=3, goods=["POTION", "ETHER"], inn=12)),
     dict(id="MINES", name="THE MINES", theme="MINES", music="MINES",
          map=["#S##############",
@@ -280,6 +303,8 @@ LEVELS = [
          objects=[("MERCHANT", 13, 13, 1), ("GOLEM", 5, 13, 1), ("CHEST", 14, 3, 1), ("CHEST", 2, 13, 1),
                   ("SLIME", 7, 3, 2), ("SLIME", 9, 8, 3), ("SLIME", 1, 9, 1), ("BAT", 14, 8, 2),
                   ("SPIDER", 10, 1, 1)],
+         decor=[("CART", 11, 13), ("BARREL", 10, 14), ("BARREL", 13, 14), ("CRYSTALS", 6, 10),
+                ("CRYSTALS", 10, 7)],
          shop=dict(weapons=4, armors=4, goods=["POTION", "ETHER", "ELIXIR"], inn=16)),
     dict(id="CATACOMBS", name="CATACOMBS", theme="CATACOMBS", music="CATACOMBS",
          map=["################",
@@ -308,14 +333,14 @@ LEVELS = [
                                                 ("SOUND", "PICKUP"), ("WIN",)])],
          objects=[("CROWN", 1, 2, 1), ("LICH", 2, 2, 1), ("CHEST", 3, 9, 1), ("CHEST", 14, 3, 1),
                   ("SPIDER", 13, 9, 2), ("SPIDER", 5, 11, 3), ("SPIDER", 9, 1, 2),
-                  ("GHOST", 1, 13, 2), ("SKEL", 9, 5, 3), ("SKEL", 3, 7, 2), ("BAT", 14, 5, 3)]),
+                  ("GHOST", 1, 13, 2), ("SKEL", 9, 5, 3), ("SKEL", 3, 7, 2), ("BAT", 14, 5, 3)],
+         decor=[("BRAZIER", 3, 1), ("BRAZIER", 3, 3), ("BONES", 7, 3), ("BONES", 12, 9), ("BONES", 3, 11)]),
 ]
 START = ("KEEP", 1, 1, 2)            # level id, x, y, facing
 
 # ============================================================================ texts
+# (the title screen's own text is in tools/screens.txt)
 TEXT = dict(
-    title="THE LOST CROWN",                       # under the logo (centred, up to 26 chars)
-    tagline="A SEGA MASTER SYSTEM QUEST",
     intro="FIND THE LOST CROWN|DEEP BELOW THE KEEP",
     ending=["THE LOST CROWN IS YOURS!", "THE LICH KING IS NO MORE.|THE KEEP IS SAFE AT LAST",
             "THANK YOU FOR PLAYING!"],

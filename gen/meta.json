@@ -4,9 +4,9 @@
    "id": "KEEP",
    "name": "THE KEEP",
    "banks": [
-    29,
-    30,
-    31
+    31,
+    32,
+    33
    ],
    "kinds": [
     0,
@@ -143,9 +143,9 @@
    "id": "CRYPT",
    "name": "THE CRYPT",
    "banks": [
-    32,
-    33,
-    34
+    34,
+    35,
+    36
    ],
    "kinds": [
     0,
@@ -282,9 +282,9 @@
    "id": "MINES",
    "name": "THE MINES",
    "banks": [
-    35,
-    36,
-    37
+    37,
+    38,
+    39
    ],
    "kinds": [
     0,
@@ -421,9 +421,9 @@
    "id": "CATACOMBS",
    "name": "CATACOMBS",
    "banks": [
-    38,
-    39,
-    40
+    40,
+    41,
+    42
    ],
    "kinds": [
     0,
@@ -612,6 +612,56 @@
    "id": 11,
    "cls": 1,
    "frame": 24
+  },
+  "TREE": {
+   "id": 12,
+   "cls": 4,
+   "frame": 25
+  },
+  "COLUMN": {
+   "id": 13,
+   "cls": 4,
+   "frame": 26
+  },
+  "STATUE": {
+   "id": 14,
+   "cls": 0,
+   "frame": 27
+  },
+  "BARREL": {
+   "id": 15,
+   "cls": 3,
+   "frame": 28
+  },
+  "GRAVE": {
+   "id": 16,
+   "cls": 3,
+   "frame": 29
+  },
+  "CANDLES": {
+   "id": 17,
+   "cls": 0,
+   "frame": 30
+  },
+  "CART": {
+   "id": 18,
+   "cls": 3,
+   "frame": 31
+  },
+  "CRYSTALS": {
+   "id": 19,
+   "cls": 3,
+   "frame": 32
+  },
+  "BRAZIER": {
+   "id": 20,
+   "cls": 0,
+   "frame": 33
+  },
+  "BONES": {
+   "id": 21,
+   "cls": 1,
+   "frame": 34
   }
  },
  "maps": [
@@ -1683,7 +1733,11 @@
   "A CHEST! 3 POTIONS|AND 80 GOLD",
   "AN ICY VOICE: TURN BACK,|MORTAL. THE CROWN IS MINE",
   "THE LOST CROWN IS YOURS!",
-  "THE MERCHANT SMILES.|PRESS 1 TO TRADE"
+  "THE MERCHANT SMILES.|PRESS 1 TO TRADE",
+  "AN OLD APPLE TREE",
+  "A STATUE OF A FORGOTTEN|KING",
+  "THE NAME HAS WORN AWAY",
+  "A MINE CART FULL OF ORE"
  ],
  "objects": [
   [
@@ -1952,5 +2006,968 @@
    5,
    3
   ]
- ]
+ ],
+ "decor": [
+  [
+   "TREE",
+   0,
+   5,
+   9
+  ],
+  [
+   "TREE",
+   0,
+   12,
+   7
+  ],
+  [
+   "TREE",
+   0,
+   6,
+   10
+  ],
+  [
+   "TREE",
+   0,
+   11,
+   10
+  ],
+  [
+   "BARREL",
+   0,
+   11,
+   1
+  ],
+  [
+   "BARREL",
+   0,
+   11,
+   3
+  ],
+  [
+   "COLUMN",
+   1,
+   6,
+   7
+  ],
+  [
+   "COLUMN",
+   1,
+   9,
+   7
+  ],
+  [
+   "COLUMN",
+   1,
+   6,
+   9
+  ],
+  [
+   "COLUMN",
+   1,
+   9,
+   9
+  ],
+  [
+   "GRAVE",
+   1,
+   6,
+   8
+  ],
+  [
+   "STATUE",
+   1,
+   3,
+   9
+  ],
+  [
+   "CANDLES",
+   1,
+   3,
+   3
+  ],
+  [
+   "CANDLES",
+   1,
+   14,
+   9
+  ],
+  [
+   "CART",
+   2,
+   11,
+   13
+  ],
+  [
+   "BARREL",
+   2,
+   10,
+   14
+  ],
+  [
+   "BARREL",
+   2,
+   13,
+   14
+  ],
+  [
+   "CRYSTALS",
+   2,
+   6,
+   10
+  ],
+  [
+   "CRYSTALS",
+   2,
+   10,
+   7
+  ],
+  [
+   "BRAZIER",
+   3,
+   3,
+   1
+  ],
+  [
+   "BRAZIER",
+   3,
+   3,
+   3
+  ],
+  [
+   "BONES",
+   3,
+   7,
+   3
+  ],
+  [
+   "BONES",
+   3,
+   12,
+   9
+  ],
+  [
+   "BONES",
+   3,
+   3,
+   11
+  ]
+ ],
+ "view": [
+  8,
+  3
+ ],
+ "minimap": [
+  1,
+  3,
+  5,
+  5
+ ],
+ "mm_tiles": [
+  441,
+  442,
+  443,
+  444,
+  445,
+  446,
+  447,
+  496,
+  497
+ ],
+ "font": " !'+,-./0123456789:>?ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+ "t_font": 385,
+ "t_bg": 384,
+ "t_frame": 432,
+ "screen_ops": {
+  "explore": [
+   1,
+   0,
+   4,
+   7,
+   0,
+   11,
+   83,
+   77,
+   83,
+   32,
+   68,
+   85,
+   78,
+   71,
+   69,
+   79,
+   78,
+   1,
+   1,
+   1,
+   16,
+   4,
+   3,
+   16,
+   2,
+   72,
+   80,
+   4,
+   14,
+   16,
+   2,
+   77,
+   80,
+   4,
+   25,
+   16,
+   2,
+   76,
+   86,
+   1,
+   17,
+   4,
+   3,
+   17,
+   1,
+   75,
+   4,
+   24,
+   17,
+   1,
+   71,
+   1,
+   18,
+   1,
+   19,
+   1,
+   20,
+   1,
+   21,
+   1,
+   22,
+   4,
+   2,
+   22,
+   5,
+   49,
+   32,
+   85,
+   83,
+   69,
+   4,
+   9,
+   22,
+   12,
+   49,
+   43,
+   76,
+   47,
+   82,
+   32,
+   83,
+   84,
+   82,
+   65,
+   70,
+   69,
+   4,
+   23,
+   22,
+   6,
+   50,
+   32,
+   77,
+   69,
+   78,
+   85,
+   1,
+   23,
+   4,
+   2,
+   23,
+   12,
+   85,
+   80,
+   47,
+   68,
+   79,
+   87,
+   78,
+   32,
+   87,
+   65,
+   76,
+   75,
+   4,
+   17,
+   23,
+   8,
+   76,
+   47,
+   82,
+   32,
+   84,
+   85,
+   82,
+   78,
+   3,
+   7,
+   2,
+   24,
+   15,
+   3,
+   0,
+   2,
+   6,
+   8,
+   0
+  ],
+  "battle": [
+   1,
+   17,
+   1,
+   22,
+   1,
+   23,
+   0
+  ],
+  "status": [
+   1,
+   16,
+   4,
+   3,
+   16,
+   2,
+   76,
+   86,
+   4,
+   10,
+   16,
+   2,
+   88,
+   80,
+   4,
+   19,
+   16,
+   4,
+   78,
+   69,
+   88,
+   84,
+   1,
+   17,
+   4,
+   3,
+   17,
+   2,
+   72,
+   80,
+   4,
+   14,
+   17,
+   2,
+   77,
+   80,
+   1,
+   18,
+   4,
+   3,
+   18,
+   6,
+   65,
+   84,
+   84,
+   65,
+   67,
+   75,
+   4,
+   15,
+   18,
+   7,
+   68,
+   69,
+   70,
+   69,
+   78,
+   83,
+   69,
+   1,
+   19,
+   4,
+   3,
+   19,
+   6,
+   87,
+   69,
+   65,
+   80,
+   79,
+   78,
+   1,
+   20,
+   4,
+   3,
+   20,
+   5,
+   65,
+   82,
+   77,
+   79,
+   82,
+   1,
+   21,
+   1,
+   22,
+   1,
+   23,
+   4,
+   3,
+   23,
+   14,
+   80,
+   82,
+   69,
+   83,
+   83,
+   32,
+   65,
+   32,
+   66,
+   85,
+   84,
+   84,
+   79,
+   78,
+   0
+  ],
+  "ending": [
+   1,
+   16,
+   4,
+   3,
+   16,
+   5,
+   76,
+   69,
+   86,
+   69,
+   76,
+   4,
+   13,
+   16,
+   10,
+   70,
+   79,
+   69,
+   83,
+   32,
+   83,
+   76,
+   65,
+   73,
+   78,
+   1,
+   17,
+   4,
+   3,
+   17,
+   4,
+   71,
+   79,
+   76,
+   68,
+   4,
+   15,
+   17,
+   5,
+   83,
+   84,
+   69,
+   80,
+   83,
+   1,
+   22,
+   1,
+   23,
+   0
+  ],
+  "title": [
+   1,
+   0,
+   2,
+   0,
+   2,
+   7,
+   2,
+   0,
+   3,
+   7,
+   2,
+   0,
+   4,
+   7,
+   2,
+   0,
+   5,
+   7,
+   2,
+   0,
+   6,
+   7,
+   2,
+   0,
+   7,
+   7,
+   2,
+   0,
+   8,
+   7,
+   1,
+   16,
+   1,
+   17,
+   4,
+   9,
+   17,
+   14,
+   84,
+   72,
+   69,
+   32,
+   76,
+   79,
+   83,
+   84,
+   32,
+   67,
+   82,
+   79,
+   87,
+   78,
+   1,
+   19,
+   4,
+   8,
+   19,
+   16,
+   80,
+   82,
+   69,
+   83,
+   83,
+   32,
+   49,
+   32,
+   84,
+   79,
+   32,
+   66,
+   69,
+   71,
+   73,
+   78,
+   1,
+   20,
+   1,
+   22,
+   4,
+   3,
+   22,
+   26,
+   65,
+   32,
+   83,
+   69,
+   71,
+   65,
+   32,
+   77,
+   65,
+   83,
+   84,
+   69,
+   82,
+   32,
+   83,
+   89,
+   83,
+   84,
+   69,
+   77,
+   32,
+   81,
+   85,
+   69,
+   83,
+   84,
+   1,
+   23,
+   0
+  ]
+ },
+ "screen_rows": {
+  "explore": [
+   "       SMS DUNGEON nnnnnnnnnnnn ",
+   "                                ",
+   "@@@@@@@##################       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@@@@@@@#vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       ##################       ",
+   "   HP hhhhh   MP ppppp   LV ll  ",
+   "   Kk iiiiiiiiiiiiiiiii Ggggg   ",
+   "                                ",
+   "   sssssssssssssssssssssssssss  ",
+   "   sssssssssssssssssssssssssss  ",
+   "                                ",
+   "  1 USE  1+L/R STRAFE  2 MENU   ",
+   "  UP/DOWN WALK   L/R TURN       "
+  ],
+  "battle": [
+   "       SMS DUNGEON nnnnnnnnnnnn ",
+   "                                ",
+   "@@@@@@@##################       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@@@@@@@#vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       ##################       ",
+   "   HP hhhhh   MP ppppp   LV ll  ",
+   "   eeeeeeeeeeeeeeeeeeeeeeee     ",
+   "                                ",
+   "   sssssssssssssssssssssssssss  ",
+   "   sssssssssssssssssssssssssss  ",
+   "                                ",
+   "  uuuuuuuuuuuuuuuuuuuuuuuuuuuuu ",
+   "   wwwwwwwwwwwwwwwwwwwwwwww     "
+  ],
+  "status": [
+   "       SMS DUNGEON nnnnnnnnnnnn ",
+   "                                ",
+   "@@@@@@@##################       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@@@@@@@#vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       ##################       ",
+   "   LV ll  XP xxxx  NEXT qqqq    ",
+   "   HP hhhhh   MP ppppp          ",
+   "   ATTACK aa   DEFENSE dd       ",
+   "   WEAPON rrrrrrrrrrrr          ",
+   "   ARMOR  oooooooooooo          ",
+   "   iiiiiiiiiiiiiiiii            ",
+   "                                ",
+   "   PRESS A BUTTON               "
+  ],
+  "ending": [
+   "       SMS DUNGEON nnnnnnnnnnnn ",
+   "                                ",
+   "@@@@@@@##################       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@mmmmm@#vvvvvvvvvvvvvvvv#       ",
+   "@@@@@@@#vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       ##################       ",
+   "   LEVEL ll  FOES SLAIN fff     ",
+   "   GOLD  gggg  STEPS ttttt      ",
+   "                                ",
+   "   sssssssssssssssssssssssssss  ",
+   "   sssssssssssssssssssssssssss  ",
+   "                                ",
+   "                                ",
+   "                                "
+  ],
+  "title": [
+   "                                ",
+   "                                ",
+   "       ##################       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       #vvvvvvvvvvvvvvvv#       ",
+   "       ##################       ",
+   "                                ",
+   "         THE LOST CROWN         ",
+   "                                ",
+   "        PRESS 1 TO BEGIN        ",
+   "                                ",
+   "                                ",
+   "   A SEGA MASTER SYSTEM QUEST   ",
+   "                                "
+  ]
+ },
+ "screens": {
+  "explore": {
+   "fields": {
+    "n": [
+     19,
+     0,
+     12
+    ],
+    "h": [
+     6,
+     16,
+     5
+    ],
+    "p": [
+     17,
+     16,
+     5
+    ],
+    "l": [
+     28,
+     16,
+     2
+    ],
+    "k": [
+     4,
+     17,
+     1
+    ],
+    "i": [
+     6,
+     17,
+     17
+    ],
+    "g": [
+     25,
+     17,
+     4
+    ],
+    "s": [
+     3,
+     19,
+     27
+    ],
+    "u": [
+     2,
+     22,
+     29
+    ],
+    "w": [
+     3,
+     23,
+     24
+    ]
+   }
+  },
+  "battle": {
+   "fields": {
+    "n": [
+     19,
+     0,
+     12
+    ],
+    "h": [
+     6,
+     16,
+     5
+    ],
+    "p": [
+     17,
+     16,
+     5
+    ],
+    "l": [
+     28,
+     16,
+     2
+    ],
+    "s": [
+     3,
+     19,
+     27
+    ],
+    "u": [
+     2,
+     22,
+     29
+    ],
+    "w": [
+     3,
+     23,
+     24
+    ],
+    "e": [
+     3,
+     17,
+     24
+    ]
+   }
+  },
+  "status": {
+   "fields": {
+    "n": [
+     19,
+     0,
+     12
+    ],
+    "h": [
+     6,
+     17,
+     5
+    ],
+    "p": [
+     17,
+     17,
+     5
+    ],
+    "l": [
+     6,
+     16,
+     2
+    ],
+    "i": [
+     3,
+     21,
+     17
+    ],
+    "x": [
+     13,
+     16,
+     4
+    ],
+    "q": [
+     24,
+     16,
+     4
+    ],
+    "a": [
+     10,
+     18,
+     2
+    ],
+    "d": [
+     23,
+     18,
+     2
+    ],
+    "r": [
+     10,
+     19,
+     12
+    ],
+    "o": [
+     10,
+     20,
+     12
+    ],
+    "s": [
+     3,
+     19,
+     27
+    ],
+    "u": [
+     2,
+     22,
+     29
+    ],
+    "w": [
+     3,
+     23,
+     24
+    ]
+   }
+  },
+  "ending": {
+   "fields": {
+    "n": [
+     19,
+     0,
+     12
+    ],
+    "l": [
+     9,
+     16,
+     2
+    ],
+    "g": [
+     9,
+     17,
+     4
+    ],
+    "s": [
+     3,
+     19,
+     27
+    ],
+    "f": [
+     24,
+     16,
+     3
+    ],
+    "t": [
+     21,
+     17,
+     5
+    ],
+    "u": [
+     2,
+     22,
+     29
+    ],
+    "w": [
+     3,
+     23,
+     24
+    ]
+   }
+  },
+  "title": {
+   "fields": {
+    "s": [
+     3,
+     19,
+     27
+    ],
+    "u": [
+     2,
+     22,
+     29
+    ],
+    "w": [
+     3,
+     23,
+     24
+    ]
+   }
+  }
+ }
 }

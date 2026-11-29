@@ -931,3 +931,147 @@ def tex_lever():
     d.ellipse([20, 3, 26, 9], fill=DRED, outline=BLACK)                       # knob
     d.ellipse([14, 18, 18, 22], fill=BLACK)
     return _arr(im)
+
+
+# ============================================================================ decorations
+def spr_tree():
+    im, d = _img()
+    d.rectangle([13, 18, 18, 31], fill=BROWN, outline=DRED)                  # trunk
+    d.line([(14, 19), (14, 30)], fill=TAN)
+    d.polygon([(12, 31), (19, 31), (21, 29), (10, 29)], fill=DRED)            # roots
+    n = noise2(32, 32, 4, 91)
+    for (cx, cy, r) in ((16, 9, 9), (9, 13, 7), (23, 13, 7), (16, 16, 7), (12, 6, 5), (21, 6, 5)):
+        for y in range(32):
+            for x in range(32):
+                if (x - cx) ** 2 + (y - cy) ** 2 <= r * r:
+                    v = 0.25 + 0.55 * n[y, x] - 0.25 * ((y - cy) / r) + 0.15 * ((cx - x) / r)
+                    im.putpixel((x, y), pick([DGREEN, DGREEN, GREEN, LGREEN], v, x, y))
+    for (x, y) in ((10, 10), (20, 8), (15, 14), (24, 14), (8, 15)):
+        im.putpixel((x, y), DRED)                                             # apples
+    return _arr(im)
+
+
+def spr_column():
+    im, d = _img()
+    d.rectangle([10, 0, 21, 3], fill=GRAY, outline=DGRAY)                     # capital
+    d.rectangle([11, 4, 20, 5], fill=WHITE)
+    for y in range(6, 28):
+        for x in range(12, 20):
+            flute = (x - 12) % 3
+            im.putpixel((x, y), [WHITE, GRAY, DGRAY][flute] if x < 18 else DGRAY)
+    d.rectangle([10, 28, 21, 29], fill=GRAY)                                  # base
+    d.rectangle([9, 30, 22, 31], fill=DGRAY)
+    d.point([(14, 12), (13, 20)], fill=DGRAY)
+    return _arr(im)
+
+
+def spr_statue():
+    im, d = _img()
+    d.rectangle([8, 24, 23, 31], fill=GRAY, outline=DGRAY)                    # plinth
+    d.line([(9, 25), (22, 25)], fill=WHITE)
+    d.ellipse([13, 2, 18, 8], fill=GRAY, outline=DGRAY)                       # head
+    d.polygon([(12, 1), (14, 3), (16, 0), (18, 3), (20, 1), (19, 4), (13, 4)], fill=KHAKI)   # crown
+    d.polygon([(11, 9), (20, 9), (22, 23), (9, 23)], fill=GRAY, outline=DGRAY)   # robe
+    d.line([(15, 10), (14, 22)], fill=DGRAY)
+    d.line([(20, 10), (24, 3)], fill=GRAY, width=2)                           # raised sword arm
+    d.line([(24, 3), (26, 0)], fill=WHITE)
+    d.point([(14, 5), (17, 5)], fill=DGRAY)
+    return _arr(im)
+
+
+def spr_barrel():
+    im, d = _img()
+    for y in range(8, 32):
+        bulge = int(2 * math.sin((y - 8) / 23 * math.pi))
+        for x in range(8 - bulge, 24 + bulge):
+            g = math.sin((x - 8) * 0.9) * 0.5 + 0.5
+            c = pick([DRED, BROWN, TAN], 0.2 + 0.5 * g - (0.3 if x > 19 else 0), x, y)
+            if (x - 8) % 4 == 3:
+                c = DRED
+            im.putpixel((x, y), c)
+    for y in (11, 20, 29):
+        d.line([(7, y), (24, y)], fill=DGRAY)
+        d.line([(7, y + 1), (24, y + 1)], fill=GRAY)
+    d.ellipse([8, 5, 23, 11], fill=BROWN, outline=DRED)                       # lid
+    d.line([(11, 8), (20, 8)], fill=DRED)
+    return _arr(im)
+
+
+def spr_grave():
+    im, d = _img()
+    n = noise2(32, 32, 4, 93)
+    d.rectangle([9, 10, 22, 29], fill=GRAY)
+    d.ellipse([9, 4, 22, 17], fill=GRAY)
+    for y in range(4, 30):
+        for x in range(9, 23):
+            if im.getpixel((x, y)) == GRAY:
+                im.putpixel((x, y), pick([DGRAY, GRAY, GRAY, WHITE], 0.2 + 0.6 * n[y, x] - (0.3 if x > 19 else 0), x, y))
+    d.line([(15, 9), (15, 17)], fill=DGRAY, width=2)                          # carved cross
+    d.line([(12, 12), (19, 12)], fill=DGRAY, width=2)
+    d.line([(11, 21), (20, 21)], fill=DGRAY)
+    d.line([(12, 24), (19, 24)], fill=DGRAY)
+    d.rectangle([6, 29, 25, 31], fill=DGREEN)                                 # grass at the foot
+    d.point([(7, 28), (11, 28), (21, 28), (24, 28)], fill=GREEN)
+    return _arr(im)
+
+
+def spr_candles():
+    im, d = _img()
+    d.polygon([(11, 31), (20, 31), (17, 27), (14, 27)], fill=TAN, outline=BROWN)   # foot
+    d.line([(15, 12), (15, 27)], fill=TAN, width=2)                           # stem
+    d.line([(6, 14), (25, 14)], fill=TAN)                                     # arms
+    for x in (6, 15, 25):
+        d.line([(x, 14), (x, 11)], fill=TAN)
+        d.rectangle([x - 1, 5, x + 1, 10], fill=CREAM)                        # candles
+        d.ellipse([x - 1, 0, x + 1, 4], fill=TAN)                             # flames
+        d.point([(x, 2)], fill=WHITE)
+    return _arr(im)
+
+
+def spr_cart():
+    im, d = _img()
+    d.polygon([(4, 12), (27, 12), (25, 26), (6, 26)], fill=DGRAY, outline=BLACK)   # tub
+    d.line([(5, 13), (26, 13)], fill=GRAY)
+    for x in (9, 16, 22):
+        d.line([(x, 14), (x, 25)], fill=BLACK)
+    for (x, y, c) in ((8, 9, KHAKI), (12, 7, TAN), (16, 9, BLUE), (20, 8, KHAKI), (24, 10, TAN), (14, 10, SKY)):
+        d.ellipse([x - 3, y - 2, x + 3, y + 3], fill=c, outline=BROWN)        # ore load
+    for x in (9, 22):
+        d.ellipse([x - 4, 24, x + 4, 31], fill=BLACK, outline=GRAY)           # wheels
+        d.point([(x, 27)], fill=GRAY)
+    return _arr(im)
+
+
+def spr_crystals():
+    im, d = _img()
+    d.ellipse([3, 26, 28, 31], fill=DRED)                                     # rock base
+    for (cx, h, w, c) in ((9, 18, 3, BLUE), (16, 27, 4, SKY), (23, 15, 3, BLUE), (12, 11, 2, PSKY), (20, 20, 3, SKY)):
+        d.polygon([(cx - w, 29), (cx - w, 29 - h + w), (cx, 29 - h), (cx + w, 29 - h + w), (cx + w, 29)], fill=c, outline=NAVY)
+        d.line([(cx - 1, 29 - h + w + 1), (cx - 1, 27)], fill=WHITE if c != BLUE else PSKY)
+    return _arr(im)
+
+
+def spr_brazier():
+    im, d = _img()
+    d.line([(10, 31), (15, 18)], fill=DGRAY, width=2)                         # tripod
+    d.line([(21, 31), (16, 18)], fill=DGRAY, width=2)
+    d.line([(15, 31), (15, 18)], fill=GRAY)
+    d.polygon([(7, 13), (24, 13), (21, 19), (10, 19)], fill=DGRAY, outline=BLACK)  # bowl
+    d.line([(8, 14), (23, 14)], fill=GRAY)
+    d.polygon([(9, 13), (12, 4), (14, 9), (16, 0), (18, 8), (20, 3), (22, 13)], fill=DRED)   # fire
+    d.polygon([(11, 13), (13, 7), (16, 4), (19, 7), (20, 13)], fill=TAN)
+    d.polygon([(13, 13), (16, 7), (18, 13)], fill=CREAM)
+    return _arr(im)
+
+
+def spr_bonepile():
+    im, d = _img()
+    for (x0, y0, x1, y1) in ((4, 29, 20, 25), (10, 30, 27, 27), (7, 26, 15, 30), (18, 24, 26, 30)):
+        d.line([(x0, y0), (x1, y1)], fill=CREAM, width=2)
+        d.ellipse([x0 - 1, y0 - 1, x0 + 1, y0 + 1], fill=WHITE)
+        d.ellipse([x1 - 1, y1 - 1, x1 + 1, y1 + 1], fill=WHITE)
+    d.ellipse([12, 19, 20, 27], fill=KHAKI)                                   # skull
+    d.rectangle([14, 25, 18, 28], fill=KHAKI)
+    d.point([(14, 22), (15, 22), (17, 22), (18, 22)], fill=BLACK)
+    d.point([(15, 26), (17, 26)], fill=BLACK)
+    return _arr(im)

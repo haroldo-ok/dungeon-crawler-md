@@ -14,6 +14,8 @@
    0xD700         map_ram (16x16 live map)
    0xD800-0xD9BF  per-column ray results (W, page, acc, step, q)
    0xDA00-0xDA7F  cell kind tables (wall type / floor page / ceiling page per map byte)
+   0xDA80-0xDAEF  free
+   0xDAF0         test hook (title skip)
    0xDB00         level state: visited[NLEVELS][32] then opened[NLEVELS][32]
                   (bitmaps; a level's map is rebuilt from ROM + its opened bits)
    0xDE00-0xDFF0  stack (measured: < 100 bytes deep)                                                       */
@@ -59,7 +61,7 @@ void asm_show_buffer(void);
 void asm_spr_column(void);
 
 /* objects to draw this frame (world cells on the current level) */
-#define MAX_VIS 12
+#define MAX_VIS 16
 extern unsigned char vis_n, vis_direct;   /* vis_type = scale class, vis_frame = sprite frame */
 extern unsigned char vis_x[MAX_VIS], vis_y[MAX_VIS], vis_frame[MAX_VIS], vis_type[MAX_VIS];
 #endif

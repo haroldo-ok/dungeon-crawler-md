@@ -26,9 +26,21 @@ const char *print(unsigned char x, unsigned char y, const char *s);
 void print_num2(unsigned char x, unsigned char y, unsigned char v);
 void clear_row(unsigned char y);
 void message(const char *s);
+void message_id(unsigned char k);    /* content message k (text bank)         */
 void clear_message(void);
 void draw_status(void);
 void draw_explore_hud(void);
+/* hud.c: screens from tools/screens.txt */
+extern unsigned char cur_screen, fx, fy, fw, msg_shown, mm_dirty;
+unsigned char fld(unsigned char f);  /* field f on this screen? sets fx, fy, fw */
+void draw_screen(unsigned char s);
+void draw_static_hud(void);
+void draw_items(void);
+void clear_menu(void);
+void clear_ui(void);
+void minimap_update(void);
+void minimap_tiles(unsigned char t);
+void print_num(unsigned char x, unsigned char y, unsigned int v, unsigned char digits);
 
 /* sound */
 void sfx_noise(unsigned char noise, unsigned char atten, unsigned char len);
@@ -69,7 +81,6 @@ unsigned char save_valid(void);
 extern unsigned char saves_made, loads_made;
 
 /* game.c */
-void print_num(unsigned char x, unsigned char y, unsigned int v, unsigned char digits);
 void draw_inventory(void);
 void open_automap(void);
 void after_load(void);

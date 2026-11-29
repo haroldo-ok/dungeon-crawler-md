@@ -6,7 +6,7 @@
 #define SUBSTEPS 6
 #define NPOSE 22
 #define POSE_BANK0 2
-#define ROM_BANKS 41
+#define ROM_BANKS 43
 #define POSE_HDR (0x8000+0x0900)
 #define Q_FOG 6
 #define FLOOR_ROWS 23
@@ -17,6 +17,44 @@
 #define HUD_TILES 57
 #define VIEW_TX 8
 #define VIEW_TY 3
+/* screen layouts: tools/screens.txt */
+#define NSCREENS 5
+#define S_EXPLORE 0
+#define S_BATTLE 1
+#define S_STATUS 2
+#define S_ENDING 3
+#define S_TITLE 4
+#define NFIELDS 19
+#define F_N 0
+#define F_H 1
+#define F_P 2
+#define F_L 3
+#define F_K 4
+#define F_I 5
+#define F_G 6
+#define F_S 7
+#define F_U 8
+#define F_W 9
+#define F_E 10
+#define F_X 11
+#define F_Q 12
+#define F_A 13
+#define F_D 14
+#define F_R 15
+#define F_O 16
+#define F_F 17
+#define F_T 18
+#define MSG_W 27
+#define MM_X 1
+#define MM_Y 3
+#define MM_W 5
+#define MM_H 5
+#define MMT_DATA (0x8000 + 0x2C00)   /* minimap tiles, 288 bytes per texture set */
+extern const unsigned char scr_ops[];
+extern const unsigned int scr_op_start[NSCREENS];
+extern const unsigned char scr_fld[NSCREENS * NFIELDS * 3];   /* x, y, width; x = 0xFF: absent */
+extern const unsigned char scr_mm[NSCREENS];
+extern const unsigned int mm_tile[9];
 #define SPR_BANK 24
 #define SCALE_TAB (0x8000+0x2600)
 #define BB_TABLE (0x8000+0x3C00)
@@ -30,15 +68,14 @@ extern const unsigned char pal_bg[16];
 extern const unsigned char hud_tiles[];
 extern const unsigned char view_nt[768];
 extern const unsigned char glyph_tab[96];
-#define DATA_BANK 28
+#define TEXT_BANK 30   /* message text: message_id(k) */
+#define DATA_BANK 29
 #define LOGO_RLE (0x8000+0x0000)
 #define THE_END_RLE (0x8000+0x1000)
-#define TITLE_X 9
-#define TAGLINE_X 3
 #define NLEVELS 4
 #define NOBJ 38
 #define NEV 32
-#define NKINDS 11
+#define NKINDS 21
 #define NMON 7
 #define START_L 0
 #define START_X 1
@@ -55,6 +92,16 @@ extern const unsigned char glyph_tab[96];
 #define OBJ_CHEST 9
 #define OBJ_MERCHANT 10
 #define OBJ_CROWN 11
+#define OBJ_TREE 12
+#define OBJ_COLUMN 13
+#define OBJ_STATUE 14
+#define OBJ_BARREL 15
+#define OBJ_GRAVE 16
+#define OBJ_CANDLES 17
+#define OBJ_CART 18
+#define OBJ_CRYSTALS 19
+#define OBJ_BRAZIER 20
+#define OBJ_BONES 21
 #define KF_MONSTER 1
 #define KF_BLOCKS 2
 #define KF_BOSS 4
@@ -117,9 +164,9 @@ extern const MonDef mon_tab[NMON];
 extern const unsigned char kind_flags[NKINDS + 1], kind_cls[NKINDS + 1], kind_frame[NKINDS + 1], kind_bump[NKINDS + 1];
 #define MAP_DATA (0x8000 + 0x2000)        /* level maps, 256 bytes each, in DATA_BANK */
 extern const unsigned char ev_start[NLEVELS + 1], ev_x[NEV], ev_y[NEV], ev_once[NEV];
+extern const unsigned char dec_start[NLEVELS + 1], dec_kind[], dec_cell[];   /* scenery: kind, y*16+x */
 extern const unsigned int ev_code[NEV];
 extern const unsigned char ev_script[];
-extern const char * const messages[];
 extern const char * const level_name[NLEVELS];
 extern const unsigned char level_music[NLEVELS], level_theme[NLEVELS], level_open[NLEVELS];
 extern const unsigned char theme_kinds[];             /* 128 per theme: cell kinds for render.c */
@@ -138,6 +185,6 @@ extern const unsigned int cons_cost[NCONS];
 extern const unsigned char shop_wmax[NLEVELS], shop_amax[NLEVELS], shop_goods[NLEVELS], shop_inn[NLEVELS];
 extern const unsigned int next_xp[MAX_LEVEL];
 extern const char * const text_intro;
-extern const char * const text_title, * const text_tagline, * const text_map;
+extern const char * const text_map;
 extern const char * const text_ending[3];
 #endif

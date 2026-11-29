@@ -885,7 +885,7 @@ cu_row:                                 ; shadow active
 ;; asm_show_buffer(A = buffer): point the 16x12 view in the name table at the
 ;; buffer's tiles.  Call right after VBlank (fast OTIR writes).
 ;; ---------------------------------------------------------------------------
-        .globl  _view_nt
+        .globl  _view_nt, _view_nt_addr
 _asm_show_buffer:
         ld      a,(_flip_buf)
         ld      hl,#_view_nt
@@ -893,7 +893,7 @@ _asm_show_buffer:
         jr      z,sb_a
         ld      de,#384
         add     hl,de
-sb_a:   ld      de,#0x7800+((3*32+8)*2)     ; VRAM write | 0x3800 + (VIEW_TY*32+VIEW_TX)*2
+sb_a:   ld      de,(_view_nt_addr)          ; VRAM write | 0x3800 + (VIEW_TY*32+VIEW_TX)*2 (screens.txt)
         ld      a,#12
 sb_row: di
         ld      c,#VDPCTRL

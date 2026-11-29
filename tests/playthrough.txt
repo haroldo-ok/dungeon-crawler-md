@@ -212,7 +212,7 @@ run 4
 hold none
 run 30
 run 200
-waituntil in_battle == 0 900 w1
+pressuntil in_battle == 0 1 24 110
 expect bt_result == 1 w1
 run 120
 hold up
@@ -580,7 +580,7 @@ run 4
 hold none
 run 30
 run 200
-waituntil in_battle == 0 900 w1
+pressuntil in_battle == 0 1 24 110
 expect bt_result == 1 w1
 run 120
 hold up
@@ -651,7 +651,7 @@ run 4
 hold none
 run 30
 run 200
-waituntil in_battle == 0 900 w1
+pressuntil in_battle == 0 1 24 110
 expect bt_result == 1 w1
 run 120
 hold up
@@ -778,7 +778,7 @@ run 4
 hold none
 run 30
 run 200
-waituntil in_battle == 0 900 w1
+pressuntil in_battle == 0 1 24 110
 expect bt_result == 1 w1
 run 120
 hold up
@@ -873,7 +873,7 @@ hold none
 run 30
 run 300
 run 200
-waituntil in_battle == 0 900 w1
+pressuntil in_battle == 0 1 24 110
 expect bt_result == 1 w1
 run 120
 hold up
@@ -977,7 +977,7 @@ run 4
 hold none
 run 30
 run 200
-waituntil in_battle == 0 900 w1
+pressuntil in_battle == 0 1 24 110
 expect bt_result == 1 w1
 run 120
 hold up
@@ -1063,7 +1063,7 @@ run 4
 hold none
 run 30
 run 200
-waituntil in_battle == 0 900 w1
+pressuntil in_battle == 0 1 24 110
 expect bt_result == 1 w1
 run 120
 hold up
@@ -1145,7 +1145,7 @@ run 4
 hold none
 run 30
 run 200
-waituntil in_battle == 0 900 w1
+pressuntil in_battle == 0 1 24 110
 expect bt_result == 1 w1
 run 120
 hold up
@@ -1238,7 +1238,7 @@ hold none
 run 30
 run 300
 run 200
-waituntil in_battle == 0 900 w1
+pressuntil in_battle == 0 1 24 110
 expect bt_result == 1 w1
 run 120
 hold up

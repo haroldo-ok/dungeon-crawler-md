@@ -91,10 +91,11 @@ static void draw_group(void)
 {
     unsigned char i, alive = 0;
     for (i = 0; i < e_n; i++) if (e_hp[i]) alive++;
-    clear_row(17);
+    if (!fld(F_E)) return;
+    clear_row(fy);
     sb_start(md->name);
     if (alive > 1) { sb_str(" X"); sb_num(alive); }
-    print(3, 17, sbuf);
+    print(fx, fy, sbuf);
 }
 
 static void hide_arrow(void)
@@ -116,18 +117,19 @@ static void show_arrow(unsigned char t)
     SMS_copySpritestoSAT();
 }
 
-/* one-row menu on line 22; returns the index or 0xFF for "back" */
+/* one-row menu on the layout's menu row 'u'; returns the index or 0xFF for "back" */
 unsigned char ui_menu(const char **items, unsigned char n)
 {
-    unsigned char sel = 0, i, x;
-    clear_row(22);
-    clear_row(23);
-    print(3, 23, "L/R CHOOSE  1 OK  2 BACK");
+    unsigned char sel = 0, i, x, mx, my;
+    clear_menu();
+    if (fld(F_W)) print(fx, fy, "L/R CHOOSE  1 OK  2 BACK");
+    fld(F_U);
+    mx = fx; my = fy;
     for (;;) {
-        for (i = 0, x = 2; i < n; i++) {
+        for (i = 0, x = mx; i < n; i++) {
             const char *s = items[i];
-            put_tile(x, 22, i == sel ? T_FONT + glyph('>') : T_BG);
-            s = print(x + 1, 22, s);
+            put_tile(x, my, i == sel ? T_FONT + glyph('>') : T_BG);
+            s = print(x + 1, my, s);
             x += 2 + (unsigned char)(s - items[i]);
         }
         for (;;) {
@@ -151,8 +153,9 @@ static unsigned char pick_target(void)
     for (i = 0; i < e_n; i++) if (e_hp[i]) { alive++; t = i; }
     if (alive == 1) return t;
     for (t = 0; !e_hp[t]; t++) ;
-    clear_row(22);
-    print(4, 22, "WHICH ONE?");
+    fld(F_U);
+    clear_row(fy);
+    print(fx + 2, fy, "WHICH ONE?");
     for (;;) {
         unsigned int p;
         show_arrow(t);
@@ -199,7 +202,7 @@ static const char * const MAIN_MENU[4] = { "FIGHT", "MAGIC", "ITEM", "RUN" };
 static const char * const MAGIC_MENU[3] = { HEAL_LABEL, FIRE_LABEL, "BACK" };
 
 /* returns 1 if the player escaped */
-static void clear_prompt(void) { clear_row(22); clear_row(23); }
+static void clear_prompt(void) { clear_menu(); }
 
 static unsigned char player_turn(void)
 {
@@ -349,7 +352,7 @@ void battle(unsigned char obj)
     for (i = 0; i < 3; i++) { e_hp[i] = i < e_n ? md->hp : 0; e_frame[i] = 0; }
 
     music_play((md->flags & KF_BOSS) ? MUS_BOSS : MUS_BATTLE);
-    for (y = 16; y < 24; y++) clear_row(y);
+    draw_screen(S_BATTLE);
     draw_status();
     draw_group();
     render_lineup();
@@ -377,7 +380,7 @@ void battle(unsigned char obj)
             victory();
             break;
         }
-        clear_row(22); clear_row(23);
+        clear_menu();
         enemies_turn();
         if (!hp) {
             bt_result = 3;

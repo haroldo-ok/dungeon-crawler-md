@@ -616,6 +616,9 @@ static uint32_t parse_buttons(const char* s) {
 static void set_pad(uint32_t mask) { pad1_state = (uint8_t)(~mask); pad2_state = (uint8_t)(~(mask >> 12)); gg_start = (mask & 0x100) ? 0x7F : 0xFF; }
 
 static long read_val(uint32_t addr, const char* width) {
+    /* v1 / v2: a byte / little-endian word of VRAM (SMS Dungeon: name table checks) */
+    if (!strcmp(width, "v1")) return vram[addr & 0x3FFF];
+    if (!strcmp(width, "v2")) return vram[addr & 0x3FFF] | (vram[(addr + 1) & 0x3FFF] << 8);
     if (!strcmp(width, "w1")) return ram[addr & 0x1FFF];
     if (!strcmp(width, "s8")) return (int8_t)ram[addr & 0x1FFF];
     long v = ram[addr & 0x1FFF] | (ram[(addr + 1) & 0x1FFF] << 8);
@@ -667,8 +670,8 @@ int main(int argc, char** argv) {
     while (fgets(line, sizeof line, sf)) {
         char* nl = strchr(line, '\n'); if (nl) *nl = 0;
         if (!line[0] || line[0] == '#') continue;
-        char c1[128], c2[128], c3[128], c4[128], c5[128], c6[128];
-        int n = sscanf(line, "%127s %127s %127s %127s %127s %127s", c1, c2, c3, c4, c5, c6);
+        char c1[128], c2[128], c3[128], c4[128], c5[128], c6[128], c7[128];
+        int n = sscanf(line, "%127s %127s %127s %127s %127s %127s %127s", c1, c2, c3, c4, c5, c6, c7);
         if (n < 1) continue;
         if (!strcmp(c1, "symbols") && n >= 2) load_symbols(c2);
         else if (!strcmp(c1, "hold") && n >= 2) set_pad(parse_buttons(c2));
@@ -708,6 +711,24 @@ int main(int argc, char** argv) {
                        c2, c3, target, maxf, read_val(addr, w));
                 failures++;
             } else printf("ok: waituntil %s %s %ld (after %ld frames)\n", c2, c3, target, i);
+        }
+        else if (!strcmp(c1, "pressuntil") && n >= 7) {
+            /* pressuntil SYM OP VALUE BUTTONS MAXPRESSES GAP: until the condition holds
+             * (byte compare), tap BUTTONS then run GAP frames, at most MAXPRESSES times.
+             * Added for SMS Dungeon: finish a battle however many rounds it takes. */
+            uint32_t addr; long target = strtol(c4, NULL, 0), maxp = atol(c6), gap = atol(c7), i, k;
+            if (!sym_lookup(c2, &addr)) { printf("FAIL: no symbol %s\n", c2); failures++; continue; }
+            for (i = 0; i < maxp; i++) {
+                if (cmp_op(read_val(addr, "w1"), c3, target)) break;
+                set_pad(parse_buttons(c5));
+                for (k = 0; k < 4; k++) run_frame();
+                set_pad(0);
+                for (k = 0; k < gap; k++) run_frame();
+            }
+            if (!cmp_op(read_val(addr, "w1"), c3, target)) {
+                printf("FAIL: pressuntil %s %s %ld: still %ld after %ld presses\n", c2, c3, target, read_val(addr, "w1"), maxp);
+                failures++;
+            } else printf("ok: pressuntil %s %s %ld (%ld presses)\n", c2, c3, target, i);
         }
         else if (!strcmp(c1, "waitchange") && n >= 3) {
             /* waitchange SYM MAXFRAMES [w1|w2]: run until the value of SYM differs from what it is now (a

@@ -17,7 +17,7 @@ CONTENT_PART = SRC[SRC.index("# ------------------------------------------------
 def compile_with(change):
     C = importlib.reload(content)
     change(C)
-    ns = {"__name__": "content_check"}
+    ns = {"__name__": "content_check", "__file__": os.path.join(TOOLS, "gen.py")}
     exec("import math, os, sys\nimport numpy as np\n" + CONTENT_PART, ns)
     return ns
 

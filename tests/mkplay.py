@@ -82,7 +82,9 @@ def fight(kind, n):
         if n > 1:
             press("1", 30)              # target
         lines.append("run 200")
-    lines.extend(["waituntil in_battle == 0 900 w1", "expect bt_result == 1 w1", "run 120"])
+    # misses depend on the RNG (stirred by timing): keep pressing 1 (FIGHT / target /
+    # skip message) until the battle is over (pressuntil: tools/smstest)
+    lines.extend(["pressuntil in_battle == 0 1 24 110", "expect bt_result == 1 w1", "run 120"])
 
 
 def path(*pts):
@@ -95,7 +97,9 @@ def walk_to(tx, ty):
     """shortest path on the current level (doors count as open: open them first)"""
     L = C.LEVELS[cur_level[0]]
     m = L["map"]
-    ok = lambda x, y: m[y][x] in C.THEMES[L["theme"]]["opens"] or m[y][x] == "D" or (cur_level[0], x, y) in opened
+    solid = {(x, y) for k, x, y in L.get("decor", []) if C.DECOR[k].get("blocks")}
+    ok = lambda x, y: (m[y][x] in C.THEMES[L["theme"]]["opens"] or m[y][x] == "D" or (cur_level[0], x, y) in opened) \
+        and (x, y) not in solid
     prev = {(st["x"], st["y"]): None}
     q = [(st["x"], st["y"])]
     while q:

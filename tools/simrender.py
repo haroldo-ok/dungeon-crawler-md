@@ -33,12 +33,22 @@ def render(cx, cy, f, pose, level=0, objs=None, mapdata=None, direct=None):
     FB, WB, WB2 = (banks[b] for b in LV["banks"])          # the level's texture set
     CK = LV["kinds"]
     MAPL = mapdata if mapdata is not None else META["maps"][level]
-    if objs is None:
+    if objs is None:                                      # as build_visible() in game.c
         objs = []
         for k, l, x, y, n in META["objects"]:
-            if l == level:
+            if l == level and abs(x - cx) <= 12 and abs(y - cy) <= 12:
                 kd = META["kinds"][k]
                 objs.append((x, y, kd["cls"], kd["frame"]))
+        objs = objs[:16]
+        ahead = lambda dx, dy, ff: [dy <= 0, dx >= 0, dy >= 0, dx <= 0][ff & 3]
+        for k, l, x, y in META["decor"]:
+            if l != level or len(objs) >= 16:
+                continue
+            dx, dy = x - cx, y - cy
+            if not ahead(dx, dy, f) and not (pose >= 11 and ahead(dx, dy, f + 1)):
+                continue
+            kd = META["kinds"][k]
+            objs.append((x, y, kd["cls"], kd["frame"]))
     P = banks[D["POSE_BANK0"] + pose]
     hb = 0x900
     n = P[hb]

@@ -143,8 +143,7 @@ static void goods(void)
 
 void shop(void)
 {
-    unsigned char y;
-    for (y = 19; y < 24; y++) clear_row(y);
+    clear_ui();
     say("WELCOME, TRAVELLER!|WHAT WILL IT BE?");
     for (;;) {
         mb_start("YOUR GOLD: "); mb_num(gold);
@@ -173,22 +172,15 @@ void shop(void)
 /* ---- status screen ------------------------------------------------------------ */
 static void status_screen(void)
 {
-    unsigned char y;
-    for (y = 16; y < 24; y++) clear_row(y);
-    print(3, 16, "LV");  print_num2(6, 16, plv);
-    print(10, 16, "XP"); print_num(13, 16, xp, 4);
-    if (plv < MAX_LEVEL) { print(19, 16, "NEXT"); print_num(24, 16, next_xp[plv - 1], 4); }
-    print(3, 17, "HP");  print_num2(6, 17, hp); print(8, 17, "/"); print_num2(9, 17, maxhp);
-    print(13, 17, "MP"); print_num2(16, 17, mp); print(18, 17, "/"); print_num2(19, 17, maxmp);
-    print(3, 18, "ATTACK");  print_num2(10, 18, eff_atk());
-    print(14, 18, "DEFENSE"); print_num2(22, 18, eff_def());
-    print(3, 19, "WEAPON"); print(10, 19, weapon_name[weapon < NWEAPONS ? weapon : 0]);
-    print(3, 20, "ARMOR");  print(10, 20, armor_name[armor < NARMORS ? armor : 0]);
-    for (y = 0; y < NCONS; y++) {
-        print(3 + y * 8, 21, cons_hud[y]);
-        print_num2(7 + y * 8, 21, items[y]);
-    }
-    print(3, 23, "PRESS A BUTTON");
+    draw_screen(S_STATUS);
+    draw_status();
+    draw_items();
+    if (fld(F_X)) print_num(fx, fy, xp, 4);
+    if (fld(F_Q) && plv < MAX_LEVEL) print_num(fx, fy, next_xp[plv - 1], 4);
+    if (fld(F_A)) print_num2(fx, fy, eff_atk());
+    if (fld(F_D)) print_num2(fx, fy, eff_def());
+    if (fld(F_R)) print(fx, fy, weapon_name[weapon < NWEAPONS ? weapon : 0]);
+    if (fld(F_O)) print(fx, fy, armor_name[armor < NARMORS ? armor : 0]);
     poll_presses();
     while (!(poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2))) { SMS_waitForVBlank(); sfx_update(); }
 }
@@ -198,8 +190,7 @@ static const char * const PAUSE_MENU[4] = { "MAP", "ITEM", "STATUS", "SAVE" };
 
 void pause_menu(void)
 {
-    unsigned char y;
-    for (y = 19; y < 24; y++) clear_row(y);
+    clear_ui();
     message("PAUSED");
     switch (ui_menu((const char **)PAUSE_MENU, 4)) {
     case 0:

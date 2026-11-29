@@ -45,156 +45,7 @@ unsigned char rnd(void)
     return rng;
 }
 
-/* ---- HUD ------------------------------------------------------------------ */
-void put_tile(unsigned char x, unsigned char y, unsigned int t)
-{
-    unsigned int a = 0x3800 + ((unsigned int)y * 32 + x) * 2;
-    __asm__("di");                   /* the VBlank handler also talks to the VDP */
-    VDP_CTRL2 = a & 255;
-    VDP_CTRL2 = (a >> 8) | 0x40;
-    VDP_DATA2 = t & 255;
-    __asm__("nop"); __asm__("nop");
-    VDP_DATA2 = t >> 8;
-    __asm__("ei");
-}
-
-unsigned char glyph(char c)
-{
-    return glyph_tab[(c - 32) & 127];
-}
-
-/* prints until NUL or '|'; returns pointer to the stop character */
-const char *print(unsigned char x, unsigned char y, const char *s)
-{
-    while (*s && *s != '|') put_tile(x++, y, T_FONT + glyph(*s++));
-    return s;
-}
-
-void print_num2(unsigned char x, unsigned char y, unsigned char v)
-{
-    put_tile(x, y, T_FONT + glyph('0' + v / 10));
-    put_tile(x + 1, y, T_FONT + glyph('0' + v % 10));
-}
-
-void clear_row(unsigned char y)
-{
-    unsigned int a = 0x3800 + ((unsigned int)y * 32 + 1) * 2;
-    unsigned char x;
-    __asm__("di");                   /* one address set, 30 paced entries     */
-    VDP_CTRL2 = a & 255;
-    VDP_CTRL2 = (a >> 8) | 0x40;
-    for (x = 0; x < 30; x++) {
-        VDP_DATA2 = T_BG & 255;
-        __asm__("nop"); __asm__("nop"); __asm__("nop"); __asm__("nop");
-        VDP_DATA2 = T_BG >> 8;
-    }
-    __asm__("ei");
-}
-
-unsigned char msg_shown;
-
-#define MSG_W 27                      /* characters per message line          */
-
-/* print one message line: stops at '|', NUL, or wraps at the last space
-   that fits; returns where the next line starts */
-static const char *print_line(unsigned char y, const char *s)
-{
-    unsigned char len = 0, cut, i;
-    while (s[len] && s[len] != '|') len++;
-    cut = len;
-    if (len > MSG_W) {
-        cut = MSG_W;
-        while (cut && s[cut] != ' ') cut--;
-        if (!cut) cut = MSG_W;
-    }
-    for (i = 0; i < cut; i++) put_tile(3 + i, y, T_FONT + glyph(s[i]));
-    s += cut;
-    if (*s == '|' || *s == ' ') s++;
-    return s;
-}
-
-/* two-line message; '|' forces the break, long lines wrap */
-void message(const char *s)
-{
-    clear_row(19); clear_row(20);
-    s = print_line(19, s);
-    if (*s) print_line(20, s);
-    msg_shown = 1;
-}
-
-void clear_message(void)
-{
-    if (msg_shown) { clear_row(19); clear_row(20); msg_shown = 0; }
-}
-
-void print_num(unsigned char x, unsigned char y, unsigned int v, unsigned char digits)
-{
-    x += digits;
-    while (digits--) {
-        put_tile(--x, y, T_FONT + glyph('0' + v % 10));
-        v /= 10;
-    }
-}
-
-void draw_status(void)               /* row 16: HP / MP / level              */
-{
-    print(3, 16, "HP");
-    print_num2(6, 16, hp);
-    print(8, 16, "/");
-    print_num2(9, 16, maxhp);
-    print(13, 16, "MP");
-    print_num2(16, 16, mp);
-    print(18, 16, "/");
-    print_num2(19, 16, maxmp);
-    print(23, 16, "LV");
-    print_num2(26, 16, plv);
-}
-
-void draw_inventory(void)            /* row 17: keys, consumables, gold      */
-{
-    unsigned char i;
-    print(3, 17, "K");
-    print_num(4, 17, nkeys, 1);
-    for (i = 0; i < NCONS; i++) {
-        print(6 + i * 6, 17, cons_hud[i]);
-        print_num2(9 + i * 6, 17, items[i]);
-    }
-    print(24, 17, "G");
-    print_num(25, 17, gold, 4);
-    print(7, 0, "SMS DUNGEON");
-    print(19, 0, "            ");
-    print(19, 0, level_name[level]);
-}
-
-void draw_explore_hud(void)
-{
-    unsigned char y;
-    for (y = 16; y < 24; y++) clear_row(y);
-    msg_shown = 0;
-    draw_status();
-    draw_inventory();
-    print(2, 22, "1 USE  1+L/R STRAFE  2 MENU");
-    print(2, 23, "UP/DOWN WALK   L/R TURN");
-}
-
-static void draw_static_hud(void)
-{
-    unsigned char x, y;
-    for (y = 0; y < 24; y++)
-        for (x = 0; x < 32; x++) put_tile(x, y, T_BG);
-    put_tile(VIEW_TX - 1, VIEW_TY - 1, T_FRAME + 0);
-    put_tile(VIEW_TX + 16, VIEW_TY - 1, T_FRAME + 2);
-    put_tile(VIEW_TX - 1, VIEW_TY + 12, T_FRAME + 5);
-    put_tile(VIEW_TX + 16, VIEW_TY + 12, T_FRAME + 7);
-    for (x = 0; x < 16; x++) {
-        put_tile(VIEW_TX + x, VIEW_TY - 1, T_FRAME + 1);
-        put_tile(VIEW_TX + x, VIEW_TY + 12, T_FRAME + 6);
-    }
-    for (y = 0; y < 12; y++) {
-        put_tile(VIEW_TX - 1, VIEW_TY + y, T_FRAME + 3);
-        put_tile(VIEW_TX + 16, VIEW_TY + y, T_FRAME + 4);
-    }
-}
+/* the HUD, screens and the minimap: hud.c */
 
 /* ---- sound ---------------------------------------------------------------- */
 unsigned char sfx_timer, sfx_atten, tone_timer, tone_atten;
@@ -260,6 +111,7 @@ static void load_level_map(unsigned char l)
         map_ram[i] = (OPENED(l)[i >> 3] & (1 << (i & 7))) ? o : src[i];
     } while (++i);
     render_set_theme(level_theme[l]);
+    minimap_tiles(level_theme[l]);           /* recoloured per texture set      */
 }
 
 static void engage(unsigned char i);
@@ -297,6 +149,27 @@ static unsigned char is_visited(unsigned char l, unsigned char x, unsigned char 
 
 /* ---- rendering glue ------------------------------------------------------- */
 
+/* the decoration on x,y of this level (its kind), or 0 */
+static unsigned char decor_at(unsigned char x, unsigned char y)
+{
+    unsigned char i, c = (y << 4) | x;
+    for (i = dec_start[level]; i < dec_start[level + 1]; i++)
+        if (dec_cell[i] == c) return dec_kind[i];
+    return 0;
+}
+
+static unsigned char ahead(signed char dx, signed char dy, unsigned char f)
+{
+    switch (f & 3) {
+    case 0:  return dy <= 0;
+    case 1:  return dx >= 0;
+    case 2:  return dy >= 0;
+    default: return dx <= 0;
+    }
+}
+
+/* objects (monsters, props) within reach, then the scenery in front of the
+   camera - for a turn pose also what lies to the right - up to MAX_VIS */
 static void build_visible(unsigned char cx, unsigned char cy)
 {
     unsigned char i, t;
@@ -312,6 +185,17 @@ static void build_visible(unsigned char cx, unsigned char cy)
         vis_y[vis_n] = obj_y[i];
         vis_type[vis_n] = kind_cls[t];        /* scale class + sprite frame: gen.c */
         vis_frame[vis_n] = kind_frame[t] + obj_frame[i];
+        vis_n++;
+    }
+    for (i = dec_start[level]; i < dec_start[level + 1] && vis_n < MAX_VIS; i++) {
+        unsigned char c = dec_cell[i], x = c & 15, y = c >> 4;
+        signed char dx = x - cx, dy = y - cy;
+        if (!ahead(dx, dy, r_f) && !(r_pose >= 11 && ahead(dx, dy, r_f + 1))) continue;
+        t = dec_kind[i];
+        vis_x[vis_n] = x;
+        vis_y[vis_n] = y;
+        vis_type[vis_n] = kind_cls[t];
+        vis_frame[vis_n] = kind_frame[t];
         vis_n++;
     }
 }
@@ -412,15 +296,11 @@ static void render_stamped(unsigned char cx, unsigned char cy, unsigned char f, 
 static void title_screen(void)
 {
     static const unsigned char ROT[6] = { 0, 11, 12, 13, 14, 15 };
-    unsigned char f = 1, k = 0, y;
+    unsigned char f = 1, k = 0;
     if (TITLE_SKIP == 0x5A17) return;
     in_title = 1;
     music_play(MUS_TITLE);
-    clear_row(0);
-    for (y = 16; y < 24; y++) clear_row(y);
-    print(TITLE_X, 17, text_title);
-    print(8, 20, "PRESS 1 TO BEGIN");
-    print(TAGLINE_X, 23, text_tagline);
+    draw_screen(S_TITLE);
     poll_presses();
     for (;;) {
         render_stamped(9, 9, f, ROT[k], LOGO_RLE);
@@ -464,17 +344,16 @@ static void ending_say(const char *s)
 
 static void ending(void)
 {
-    unsigned char y;
     ending_pending = 0;
     in_ending = 1;
     music_play(MUS_ENDING);
     ending_say(text_ending[0]);
     ending_say(text_ending[1]);
-    for (y = 16; y < 24; y++) clear_row(y);
-    print(3, 16, "LEVEL");      print_num2(9, 16, plv);
-    print(13, 16, "FOES SLAIN"); print_num(24, 16, kills, 3);
-    print(3, 17, "GOLD");       print_num(9, 17, gold, 4);
-    print(15, 17, "STEPS");     print_num(21, 17, moves, 5);
+    draw_screen(S_ENDING);
+    if (fld(F_L)) print_num2(fx, fy, plv);
+    if (fld(F_F)) print_num(fx, fy, kills, 3);
+    if (fld(F_G)) print_num(fx, fy, gold, 4);
+    if (fld(F_T)) print_num(fx, fy, moves, 5);
     ending_say(text_ending[2]);
     render_stamped(px, py, (pf + 2) & 3, 0, THE_END_RLE);   /* look back into the hall */
     message("PRESS 1 TO RETURN|TO THE TITLE");
@@ -563,7 +442,7 @@ static unsigned char run_event(unsigned char e)
         switch (*p++) {
         case OP_MSG:
             last_msg = *p;
-            message(messages[*p++]);
+            message_id(*p++);
             break;
         case OP_ITEM:   give(&items[p[0]], p[1]); p += 2; need_inv = 1; break;
         case OP_KEYS:   give(&nkeys, *p++); need_inv = 1; break;
@@ -633,8 +512,12 @@ static void start_move(signed char dx, signed char dy, unsigned char base_first,
     if (k != 0xFF && BLOCKS(obj_type[k])) {   /* a merchant or other solid prop */
         bumps++;
         k = kind_bump[obj_type[k]];
-        if (k != 0xFF) message(messages[k]);
+        if (k != 0xFF) message_id(k);
         return;
+    }
+    if (m < 16 && (k = decor_at(nx, ny)) && BLOCKS(k)) {   /* a tree, a column... */
+        if (kind_bump[k] != 0xFF) message_id(kind_bump[k]);
+        m = 0xFF;                            /* bump into it like a wall       */
     }
     if (m >= 16) {
         bumps++;
@@ -695,8 +578,10 @@ static void engage(unsigned char i)
 /* ---- monsters -------------------------------------------------------------- */
 static unsigned char monster_can_enter(unsigned char x, unsigned char y)
 {
+    unsigned char k;
     if (cell(x, y) >= 16) return 0;
     if (x == px && y == py) return 0;
+    if ((k = decor_at(x, y)) && BLOCKS(k)) return 0;
     return obj_at(x, y, 0) == 0xFF;
 }
 
@@ -864,6 +749,7 @@ void main(void)
             draw_inventory();
             redraw();
         }
+        if (anim_pos >= anim_len) minimap_update();   /* redraws only when you moved */
         if (anim_pos >= anim_len && ending_pending && !dead) {
             ending();
             prev_pad = pad = SMS_getKeysStatus();
