@@ -1,4 +1,4 @@
-; SMS Dungeon - screen layouts.  tools/gen.py compiles this file; edit and
+; Genesis Dungeon (SMS Dungeon port) - screen layouts.  tools/gen.py compiles this file; edit and
 ; rebuild (make) to move anything on screen.  No C changes needed.
 ;
 ; Each [screen] is a 32x24 grid of 8x8 tiles, one text line per row (short
@@ -24,7 +24,7 @@
 ;     g      gold                               4            explore ending
 ;     s      message box: 2 rows               >= 22         any (shared, see below)
 ;     u      menu row                           >= 26        battle (shared)
-;     w      menu hint "L/R CHOOSE  1 OK  2 BACK" >= 24      battle (shared)
+;     w      menu hint "L/R CHOOSE  B OK  C BACK" >= 24      battle (shared)
 ;     e      enemy group name                   >= 17        battle
 ;     x / q  experience / next level            4            status
 ;     a / d  attack / defence                   2            status
@@ -41,7 +41,7 @@
 ; drawn (the title hides the minimap this way).
 
 [explore]
-       SMS DUNGEON nnnnnnnnnnnn
+   GENESIS DUNGEON nnnnnnnnnnnn
 
 @@@@@@@##################
 @mmmmm@#vvvvvvvvvvvvvvvv#
@@ -63,11 +63,11 @@
    sssssssssssssssssssssssssss
    sssssssssssssssssssssssssss
 
-  1 USE  1+L/R STRAFE  2 MENU
+  B USE  A+L/R STRAFE  C MENU
   UP/DOWN WALK   L/R TURN
 
 [battle]
-       SMS DUNGEON nnnnnnnnnnnn
+   GENESIS DUNGEON nnnnnnnnnnnn
 
 @@@@@@@##################
 @mmmmm@#vvvvvvvvvvvvvvvv#
@@ -93,7 +93,7 @@
    wwwwwwwwwwwwwwwwwwwwwwww
 
 [status]
-       SMS DUNGEON nnnnnnnnnnnn
+   GENESIS DUNGEON nnnnnnnnnnnn
 
 @@@@@@@##################
 @mmmmm@#vvvvvvvvvvvvvvvv#
@@ -119,7 +119,7 @@
    PRESS A BUTTON
 
 [ending]
-       SMS DUNGEON nnnnnnnnnnnn
+   GENESIS DUNGEON nnnnnnnnnnnn
 
 @@@@@@@##################
 @mmmmm@#vvvvvvvvvvvvvvvv#
@@ -161,7 +161,7 @@
 
          THE LOST CROWN
 
-        PRESS 1 TO BEGIN
+      PRESS START TO BEGIN
 
 
-   A SEGA MASTER SYSTEM QUEST
+    A SEGA MEGA DRIVE QUEST

@@ -1,67 +1,86 @@
 #ifndef ENGINE_H
 #define ENGINE_H
 #include "gen.h"
+#include "plat.h"
 
-/* ---- fixed RAM layout -------------------------------------------------------
-   0xC000-0xC3FF  C globals (devkitSMS crt0 clears RAM from 0xC000; checked)
-   0xC400-0xD3FF  chunky framebuffer: page 0xC4+g holds view columns 4g..4g+3.
-                  offset = ((x>>1)&1)*128 + (x&1) + 2*row      (rows 0..47)
-                  even columns hold colour<<4, odd columns colour (so a byte
-                  pair ORs straight into a "two pixel" index for the c2p LUT)
-   0xD400         CELL_F  floor texture page per visible cell (parity 0)
-   0xD500         CELL_C  ceiling texture page per visible cell, 0 = sky
-   0xD600         CELL_W  wall type+1 per visible cell, 0 = open
-   0xD700         map_ram (16x16 live map)
-   0xD800-0xD9BF  per-column ray results (W, page, acc, step, q)
-   0xDA00-0xDA7F  cell kind tables (wall type / floor page / ceiling page per map byte)
-   0xDA80-0xDAEF  free
-   0xDAF0         test hook (title skip)
-   0xDB00         level state: visited[NLEVELS][32] then opened[NLEVELS][32]
-                  (bitmaps; a level's map is rebuilt from ROM + its opened bits)
-   0xDE00-0xDFF0  stack (measured: < 100 bytes deep)                                                       */
-#define FB_PAGE   0xC4
-#define CELL_F    ((volatile unsigned char *)0xD400)
-#define CELL_C    ((volatile unsigned char *)0xD500)
-#define CELL_W    ((volatile unsigned char *)0xD600)
+/* ---- ROM banks ----------------------------------------------------------------
+   tools/gen.py still builds the game data as the SMS's 16 KiB banks (2..N).
+   On the Genesis they sit end to end in ROM (res: banks_bin) and "mapping a
+   bank" just moves a base pointer, so every SMS address in the data (slot 1 =
+   0x4000-0x7FFF, slot 2 = 0x8000-0xBFFF, little-endian pointers inside pose
+   and text banks) is used unchanged as an offset:  S1 + 0x4xxx, S2 + 0x8xxx. */
+extern const unsigned char banks_bin[];
+extern const unsigned char *S1, *S2;
+#define BANK_ADDR(b)  ((unsigned long)banks_bin + ((unsigned long)(b) - 2) * 0x4000UL)
+#define MAP_SLOT1(b)  do { if ((b) >= 2) S1 = (const unsigned char *)(BANK_ADDR(b) - 0x4000UL); } while (0)
+#define MAP_SLOT2(b)  (S2 = (const unsigned char *)(BANK_ADDR(b) - 0x8000UL))
+/* a little-endian 16-bit value at any address.  The empty asm stops GCC from
+   fusing the two byte loads into one word load + rotate, which is an address
+   error on the 68000 when p is odd. */
+static inline unsigned short le16(const unsigned char *p)
+{
+    unsigned short lo = p[0], hi = p[1];
+    __asm__("" : "+d"(hi));
+    return lo | (hi << 8);
+}
+#define LE16(p) le16(p)
 
-/* Sega mapper: slot 1 (0x4000) = texture bank, slot 2 (0x8000) = pose bank.
-   The texture banks (floor, walls, doors) are chosen per level (tex_*bank).
-   All code must stay below 0x4000 (checked by the build).                    */
-#define MAP_SLOT1(b) (*(volatile unsigned char *)0xFFFE = (b))
-#define MAP_SLOT2(b) (*(volatile unsigned char *)0xFFFF = (b))
+/* ---- RAM (was a fixed Z80 RAM map) ------------------------------------------
+   The view is 128x48 logical pixels, drawn straight into Genesis tile format:
+   16x6 tiles, column-major (tile = tx*6 + ty), one tile row per logical row.
+   The VDP shows every row twice (an H-interrupt steps plane B's vertical
+   scroll, md.c), so on screen it is 128x96 with 1x2 pixels.
+   Pixel (x, y) is a nibble of FB_COL(x)[4*y]: the high one for even x, the
+   low one for odd x.  Wall, floor, ceiling and sky texels are stored once,
+   doubled (colour * 0x11): a single column masks its nibble (0xF0 even x,
+   0x0F odd x) and ORs it into a buffer that is cleared every frame; a column
+   pair (or the half-detail view) writes the byte as is.  Sprites keep the
+   SMS's parity copies and mask-replace.  Two buffers: one is drawn while the
+   VInt DMAs the other. */
+#define VIEW_BYTES 3072
+extern unsigned char view_buf[2][VIEW_BYTES];
+extern unsigned char *fb_cur;
+extern unsigned char fb_idx;
+#define FB_COL(x) (fb_cur + (unsigned short)((x) >> 3) * 192 + (((x) & 7) >> 1))
+#define SPR_CLEAR 0xFF               /* transparent sprite texel */
 
-/* renderer inputs (globals so asm can read them) */
+extern unsigned char cell_fc[512], cell_w[256];
+#define CELL_FP(i) cell_fc[2 * (i)]       /* floor: flat*4 + facing (1 KiB units)  */
+#define CELL_CP(i) cell_fc[2 * (i) + 1]   /* ceiling: flat*4 + facing + 1, 0 = sky */
+#define CELL_W cell_w      /* wall type+1 per visible cell, 0 = open         */
+extern unsigned char map_ram_[MAP_CELLS];
+#define map_ram map_ram_   /* MAP_W x MAP_W live map, index y*MAP_W + x       */
+#define MAP_IDX(x, y) (((unsigned short)((y) & (MAP_W - 1)) << MAP_SHIFT) | ((x) & (MAP_W - 1)))
+
 extern unsigned char r_cx, r_cy, r_f, r_pose, r_buf, flip_buf;
-#define map_ram   ((unsigned char *)0xD700)
 
-/* per-column results of the ray walk */
-#define col_W    ((unsigned char *)0xD800)  /* visible half-height of the wall (rows) */
-#define col_page ((unsigned char *)0xD840)  /* wall texture page in slot 1, 0 = fog   */
-#define col_acc  ((unsigned int *)0xD880)   /* texture v accumulator start (8.8)      */
-#define col_step ((unsigned int *)0xD900)   /* texture v step per row (8.8)           */
-#define col_q    ((unsigned char *)0xD980)  /* wall depth (q, bigger = nearer)        */
+/* per screen column, from the ray walk (one block: src/kernels.s k_raywalk
+   addresses it with fixed offsets) */
+struct ColV {
+    unsigned char W[VIEW_W], q[VIEW_W];
+    unsigned short tex[VIEW_W];      /* wall column index ((type-1)*2+shade)*TEX_W + tc, TEX_NONE */
+    unsigned short acc[VIEW_W], step[VIEW_W];
+};
+extern struct ColV colv;
+#define col_W    colv.W
+#define col_q    colv.q
+#define col_tex  colv.tex
+#define col_acc  colv.acc
+#define col_step colv.step
 
 void render_set_theme(unsigned char t);   /* the level's texture set + cell kinds */
-extern unsigned char tex_fbank, tex_wbank, tex_wbank2;
-#define LVLSTATE     ((unsigned char *)0xDB00)
-#define LVLSTATE_LEN (NLEVELS * 64)
-#define VISITED(l)   ((unsigned char *)0xDB00 + ((unsigned int)(l) << 5))
-#define OPENED(l)    ((unsigned char *)0xDB00 + NLEVELS * 32 + ((unsigned int)(l) << 5))
+extern const unsigned char *tex_sky, *tex_flat, *tex_wall;   /* the level's texture blob */
+#define LVL_BITS     (MAP_CELLS / 8)       /* one bit per cell                */
+extern unsigned char lvlstate[NLEVELS * 2 * LVL_BITS];
+#define LVLSTATE     lvlstate
+#define LVLSTATE_LEN (NLEVELS * 2 * LVL_BITS)
+#define VISITED(l)   (lvlstate + (unsigned short)(l) * LVL_BITS)
+#define OPENED(l)    (lvlstate + NLEVELS * LVL_BITS + (unsigned short)(l) * LVL_BITS)
 void render_frame(void);             /* draws the view into the RAM framebuffer */
-void render_upload(void);            /* converts + uploads it to VRAM buffer r_buf */
-void show_buffer(unsigned char buf); /* call in VBlank: point the name table   */
-
-/* asm kernels (render_asm.s) */
-void asm_floor_column(void);
-void asm_wall_column(void);
-void asm_c2p_upload(void);
-void asm_setup_cells(void);
-void asm_ray_walk(void);
-void asm_show_buffer(void);
-void asm_spr_column(void);
 
 /* objects to draw this frame (world cells on the current level) */
 #define MAX_VIS 16
-extern unsigned char vis_n, vis_direct;   /* vis_type = scale class, vis_frame = sprite frame */
+extern unsigned char vis_n, vis_direct;
 extern unsigned char vis_x[MAX_VIS], vis_y[MAX_VIS], vis_frame[MAX_VIS], vis_type[MAX_VIS];
+
 #endif

@@ -4,29 +4,20 @@
    Every screen is a draw list (scr_ops) plus a table of where its fields sit
    (scr_fld).  Code never names a screen position: it asks fld(F_HP) and
    prints there, so moving things only means editing screens.txt.           */
-#include <SMSlib.h>
+
 #include "engine.h"
 #include "core.h"
 #include "game.h"
 
-__sfr __at 0xBE VDP_DATA3;
-__sfr __at 0xBF VDP_CTRL3;
 
 unsigned char cur_screen;            /* S_* last drawn                          */
 unsigned char fx, fy, fw;            /* the field found by fld()                */
 unsigned char msg_shown;
 
 /* ---- tiles and text ---------------------------------------------------------- */
-void put_tile(unsigned char x, unsigned char y, unsigned int t)
+void put_tile(unsigned char x, unsigned char y, unsigned short t)
 {
-    unsigned int a = 0x3800 + ((unsigned int)y * 32 + x) * 2;
-    __asm__("di");                   /* the VBlank handler also talks to the VDP */
-    VDP_CTRL3 = a & 255;
-    VDP_CTRL3 = (a >> 8) | 0x40;
-    VDP_DATA3 = t & 255;
-    __asm__("nop"); __asm__("nop");
-    VDP_DATA3 = t >> 8;
-    __asm__("ei");
+    nt_put(x, y, t);              /* RAM shadow; the VInt flushes it */
 }
 
 unsigned char glyph(char c)
@@ -47,7 +38,7 @@ void print_num2(unsigned char x, unsigned char y, unsigned char v)
     put_tile(x + 1, y, T_FONT + glyph('0' + v % 10));
 }
 
-void print_num(unsigned char x, unsigned char y, unsigned int v, unsigned char digits)
+void print_num(unsigned char x, unsigned char y, unsigned short v, unsigned char digits)
 {
     x += digits;
     while (digits--) {
@@ -57,18 +48,9 @@ void print_num(unsigned char x, unsigned char y, unsigned int v, unsigned char d
 }
 
 /* paced run of one tile from x,y (one address set) */
-static void fill_run(unsigned char x, unsigned char y, unsigned char n, unsigned int t)
+static void fill_run(unsigned char x, unsigned char y, unsigned char n, unsigned short t)
 {
-    unsigned int a = 0x3800 + ((unsigned int)y * 32 + x) * 2;
-    __asm__("di");
-    VDP_CTRL3 = a & 255;
-    VDP_CTRL3 = (a >> 8) | 0x40;
-    while (n--) {
-        VDP_DATA3 = t & 255;
-        __asm__("nop"); __asm__("nop"); __asm__("nop"); __asm__("nop");
-        VDP_DATA3 = t >> 8;
-    }
-    __asm__("ei");
+    nt_fill(x, y, n, t);
 }
 
 void clear_row(unsigned char y)
@@ -132,8 +114,8 @@ void message(const char *s)
 /* message k of the content (its text lives in the text bank) */
 void message_id(unsigned char k)
 {
-    MAP_SLOT2(TEXT_BANK);
-    message(((const char * const *)0x8000)[k]);
+    MAP_SLOT2(TEXT_BANK);             /* a table of LE pointers at 0x8000 */
+    message((const char *)(S2 + LE16(S2 + 0x8000 + 2 * k)));
 }
 
 void clear_message(void)
@@ -256,18 +238,18 @@ unsigned char mm_dirty, mm_x, mm_y, mm_f;
 
 static unsigned char seen(unsigned char x, unsigned char y)
 {
-    unsigned char i = (y << 4) | x;
+    unsigned short i = MAP_IDX(x, y);
     return VISITED(level)[i >> 3] & (1 << (i & 7));
 }
 
-static unsigned int mm_cell(signed char x, signed char y)
+static unsigned short mm_cell(signed char x, signed char y)
 {
     unsigned char m;
-    if ((unsigned char)x > 15 || (unsigned char)y > 15) return T_BG;
-    m = map_ram[(y << 4) | x];
+    if ((unsigned char)x > MAP_W - 1 || (unsigned char)y > MAP_W - 1) return T_BG;
+    m = map_ram[MAP_IDX(x, y)];
     if (m < 16) return seen(x, y) ? mm_tile[1] : T_BG;
-    if (!((x > 0 && seen(x - 1, y)) || (x < 15 && seen(x + 1, y)) ||
-          (y > 0 && seen(x, y - 1)) || (y < 15 && seen(x, y + 1)))) return T_BG;
+    if (!((x > 0 && seen(x - 1, y)) || (x < MAP_W - 1 && seen(x + 1, y)) ||
+          (y > 0 && seen(x, y - 1)) || (y < MAP_W - 1 && seen(x, y + 1)))) return T_BG;
     if (m == M_DOOR) return mm_tile[2];
     if (m == M_LOCKED) return mm_tile[3];
     if (m == M_STAIRS) return mm_tile[4];
@@ -278,26 +260,17 @@ void minimap_update(void)
 {
 #if MM_W
     unsigned char r, c;
-    unsigned int t[MM_W];
+    unsigned short t[MM_W];
     if (!scr_mm[cur_screen]) return;
     if (!mm_dirty && px == mm_x && py == mm_y && pf == mm_f) return;
     mm_dirty = 0; mm_x = px; mm_y = py; mm_f = pf;
     for (r = 0; r < MM_H; r++) {
         signed char wy = (signed char)py - MM_H / 2 + r;
-        unsigned int a = 0x3800 + ((unsigned int)(MM_Y + r) * 32 + MM_X) * 2;
         for (c = 0; c < MM_W; c++) {
             signed char wx = (signed char)px - MM_W / 2 + c;
             t[c] = (wx == (signed char)px && wy == (signed char)py) ? mm_tile[5 + pf] : mm_cell(wx, wy);
         }
-        __asm__("di");
-        VDP_CTRL3 = a & 255;
-        VDP_CTRL3 = (a >> 8) | 0x40;
-        for (c = 0; c < MM_W; c++) {
-            VDP_DATA3 = t[c] & 255;
-            __asm__("nop"); __asm__("nop"); __asm__("nop"); __asm__("nop");
-            VDP_DATA3 = t[c] >> 8;
-        }
-        __asm__("ei");
+        for (c = 0; c < MM_W; c++) nt_put(MM_X + c, MM_Y + r, t[c]);
     }
 #endif
 }
@@ -305,18 +278,8 @@ void minimap_update(void)
 /* upload texture set t's minimap tiles (the data bank must be in slot 2) */
 void minimap_tiles(unsigned char t)
 {
-    const unsigned char *src = (const unsigned char *)MMT_DATA + t * 288;
-    unsigned char i, j;
-    for (i = 0; i < 9; i++) {
-        unsigned int a = mm_tile[i] * 32;
-        __asm__("di");
-        VDP_CTRL3 = a & 255;
-        VDP_CTRL3 = (a >> 8) | 0x40;
-        for (j = 0; j < 32; j++) {
-            VDP_DATA3 = *src++;
-            __asm__("nop"); __asm__("nop"); __asm__("nop"); __asm__("nop");
-        }
-        __asm__("ei");
-    }
+    const unsigned char *src = S2 + MMT_DATA + t * 288;
+    unsigned char i;
+    for (i = 0; i < 9; i++) md_upload_sms_tiles(src + i * 32, mm_tile[i], 1);
     mm_dirty = 1;
 }

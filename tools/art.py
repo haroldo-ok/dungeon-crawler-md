@@ -1075,3 +1075,16 @@ def spr_bonepile():
     d.point([(14, 22), (15, 22), (17, 22), (18, 22)], fill=BLACK)
     d.point([(15, 26), (17, 26)], fill=BLACK)
     return _arr(im)
+
+
+# ============================================================================ Genesis: high-resolution textures
+# Walls 64x64, floors/ceilings 32x32, skies 128x24 (tools/art_hd.py), sprites 64x64 (tools/art_spr.py).
+from art_hd import (tex_bricks, tex_planks, tex_hedge, tex_door, tex_stairs, tex_bones, tex_ashlar,  # noqa: E402
+                    tex_tomb, tex_window, tex_gate, tex_gate_locked, tex_rock, tex_shored, tex_crystal,
+                    tex_lantern, tex_mine_door, tex_catastone, tex_torch, tex_skullpile, tex_slab_door,
+                    tex_lever, tex_flag, tex_grass, tex_boards, tex_beams, tex_ceilstone, tex_marble,
+                    tex_vault, tex_darkflag, tex_dirt, tex_rails, tex_rock_ceil, tex_bone_floor,
+                    tex_low_ceil, tex_sky, tex_night_sky, tex_dusk_sky)
+from art_spr import (spr_skeleton, spr_hurt, spr_key, spr_bat, spr_ghost, spr_chest, spr_merchant,  # noqa: E402
+                     spr_spider, spr_lich, spr_crown, spr_slime, spr_golem, spr_tree, spr_column, spr_statue,
+                     spr_barrel, spr_grave, spr_candles, spr_cart, spr_crystals, spr_brazier, spr_bonepile)

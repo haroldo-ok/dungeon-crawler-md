@@ -1,0 +1,9 @@
+out/
+gen/
+res/banks.bin
+src/gen/
+inc/gen.h
+inc/music.h
+tests/gpgx_drive
+tests/shots/
+__pycache__/

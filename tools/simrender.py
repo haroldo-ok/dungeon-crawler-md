@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Reference renderer: walks the generated bank data exactly like the Z80 code does.
+"""SMS-era reference renderer (64 columns, 32x32 parity-copy texture banks).
+NOT updated for the Genesis data layout; src/render.c with -DC_KERNELS is
+the reference now (tests/kernel_equiv.py).
+
+Reference renderer: walks the generated bank data exactly like the Z80 code does.
 usage: simrender.py gendir out.png cx cy facing pose [cx cy f pose ...]"""
 import sys, os, re
 from PIL import Image

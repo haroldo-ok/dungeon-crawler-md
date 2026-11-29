@@ -19,7 +19,8 @@ CHECK_ONLY = "--check" in sys.argv
 _args = [a for a in sys.argv[1:] if not a.startswith("--")]
 OUT = _args[0] if _args else "gen"
 
-W, H, HALF = 64, 48, 24          # logical view (each logical pixel = 2x2 screen pixels)
+W, H, HALF = 128, 48, 24         # logical view (Genesis: each logical pixel = 1x2 screen pixels)
+XF = W / 2.0                     # columns per unit at distance 1 (90 deg FOV)
 FOCAL = 32.0                     # logical px per unit at distance 1 (90 deg FOV)
 S = 6                            # sub-steps per move / turn
 MAXD = 12.0                      # view distance (fog beyond)
@@ -248,6 +249,9 @@ need(not set(C.MONSTERS) & set(C.PROPS) and not set(C.DECOR) & (set(C.MONSTERS) 
 KINDS = list(C.MONSTERS) + list(C.PROPS) + list(C.DECOR)
 NMON = len(C.MONSTERS)
 OBJKIND = {k: i + 1 for i, k in enumerate(KINDS)}
+TW, TF, SKYW = 64, 32, 128           # Genesis textures: walls 64x64, flats 32x32, sky 128x24
+SW = 64                              # sprite frames 64x64
+MAPW = 32                            # levels are MAPW x MAPW cells (a power of two)
 SPRITES, KIND_FRAME, KIND_CLS = [], {}, {}
 for k in KINDS:
     d = C.MONSTERS.get(k) or C.PROPS.get(k) or C.DECOR[k]
@@ -260,7 +264,7 @@ for k in KINDS:
     else:
         SPRITES.append(d["sprite"])
 for i, s_ in enumerate(SPRITES):
-    need(np.shape(s_) == (32, 32), f"sprite frame {i}: must be 32x32")
+    need(np.shape(s_) == (SW, SW), f"sprite frame {i}: must be {SW}x{SW}")
 KF_MONSTER, KF_BLOCKS, KF_BOSS, KF_SHOP = 1, 2, 4, 8
 ARMOR_DIV = {"full": 1, "half": 2, "none": 0}
 
@@ -277,6 +281,7 @@ for k, c in C.CONSUMABLES.items():
     need(c["sound"] in ("PICKUP", "MAGIC", "DOOR"), f"{k}: unknown sound")
 SOUNDS = {"PICKUP": 0, "DOOR": 1, "MAGIC": 2}
 
+
 # ---- themes: texture sets -> map byte legend + cell kinds
 WALL_BASE, DOOR_B, LOCKED_B, STAIRS_B, SECRET_B, EXTRA_B = 16, 20, 21, 22, 23, 24
 THEME_NAMES = list(C.THEMES)
@@ -285,11 +290,11 @@ for tn, T in C.THEMES.items():
     walls = list(T["walls"].items())
     need(1 <= len(walls) <= 4, f"theme {tn}: 1 to 4 plain walls")
     for ch, tex in walls:
-        need(np.shape(tex) == (32, 32), f"theme {tn}: wall {ch!r} must be 32x32")
+        need(np.shape(tex) == (TW, TW), f"theme {tn}: wall {ch!r} must be {TW}x{TW}")
     flats = list(T["flats"])
     need(len(flats) <= 5, f"theme {tn}: at most 5 flats (one floor bank)")
     for fn, tex in T["flats"].items():
-        need(np.shape(tex) == (16, 16), f"theme {tn}: flat {fn!r} must be 16x16")
+        need(np.shape(tex) == (TF, TF), f"theme {tn}: flat {fn!r} must be {TF}x{TF}")
     floors, ceils = [], [None]                      # ceiling index 0 = open sky
     legend = {}
     for ch, (fl, ce) in T["opens"].items():
@@ -310,21 +315,22 @@ for tn, T in C.THEMES.items():
     need(len(chars) == len(set(chars)) and not set(chars) & set("DLSX"),
          f"theme {tn}: map characters clash: {chars}")
     need(T["open_as"] in T["opens"], f"theme {tn}: open_as must be an open char")
-    need(np.shape(T["sky"]) == (24, 64), f"theme {tn}: sky must be 64x24")
-    # cell kinds (render.c copies them to 0xDA00): wall type+1, floor page, ceiling page
-    page = lambda name: 0x40 + 0x14 + flats.index(name) * 8
+    need(np.shape(T["sky"]) == (24, SKYW), f"theme {tn}: sky must be {SKYW}x24")
+    # cell kinds (render.c): wall type+1; floor = flat*4 (+ facing at run time);
+    # ceiling = flat*4+1 (+ facing), 0 = open sky.  A flat is 4 rotated 1 KiB copies.
+    page = lambda name: flats.index(name) * 4
     xw, xf, xc = [0] * 32, [0] * 32, [0] * 32
     o_f, o_c = T["opens"][T["open_as"]]
     for m in range(32):
         if m < 16:
             fi, ci = m & 3, m >> 2
             xf[m] = page(floors[fi]) if fi < len(floors) else page(floors[0])
-            xc[m] = page(ceils[ci]) if 0 < ci < len(ceils) else 0
+            xc[m] = page(ceils[ci]) + 1 if 0 < ci < len(ceils) else 0
         else:
             w = {DOOR_B: 5, LOCKED_B: 6, STAIRS_B: 7, SECRET_B: 1, EXTRA_B: 8}.get(m, m - WALL_BASE + 1)
             xw[m] = w if (m >= DOOR_B or m - WALL_BASE < len(walls)) else 1
             xf[m] = page(o_f)
-            xc[m] = page(o_c) if o_c else 0
+            xc[m] = page(o_c) + 1 if o_c else 0
     # automap colours: an open cell shows its floor's most common colour
     def common(tex):
         v, c = np.unique(np.asarray(tex), return_counts=True)
@@ -380,18 +386,18 @@ for li, L in enumerate(C.LEVELS):
     need(len(L["name"]) <= 12 and not set(L["name"]) - FONTSET, f"{where}: name at most 12 font characters")
     TH = THEME[L["theme"]]
     m = L["map"]
-    need(len(m) == 16 and all(len(r) == 16 for r in m), f"{where}: map must be 16x16")
-    for y in range(16):
-        for x in range(16):
+    need(len(m) == MAPW and all(len(r) == MAPW for r in m), f"{where}: map must be {MAPW}x{MAPW}")
+    for y in range(MAPW):
+        for x in range(MAPW):
             need(m[y][x] in TH["legend"], f"{where}: map char {m[y][x]!r} at {x},{y} is not in theme {L['theme']}")
-    for i in range(16):
-        for ch in (m[0][i], m[15][i], m[i][0], m[i][15]):
+    for i in range(MAPW):
+        for ch in (m[0][i], m[MAPW - 1][i], m[i][0], m[i][MAPW - 1]):
             need(ch in TH["walls"] and ch not in "DLX", f"{where}: the border must be solid wall")
     is_open = lambda x, y: m[y][x] not in TH["walls"]
-    LEVEL_BYTES.append([TH["legend"][m[y][x]] for y in range(16) for x in range(16)])
+    LEVEL_BYTES.append([TH["legend"][m[y][x]] for y in range(MAPW) for x in range(MAPW)])
     # objects
     objs = L.get("objects", [])
-    need(len(objs) <= MAX_VIS, f"{where}: at most {MAX_VIS} objects")
+    need(len(objs) <= 48, f"{where}: at most 48 objects")
     for k, x, y, n in objs:
         need(k in OBJKIND, f"{where}: unknown object kind {k!r}")
         need(is_open(x, y), f"{where}: object {k} at {x},{y} is inside a wall")
@@ -413,7 +419,7 @@ for li, L in enumerate(C.LEVELS):
     for e in L["events"]:
         x, y = e["at"]
         ew = f"{where} event at {x},{y}"
-        need(0 < x < 15 and 0 <= y < 16, f"{ew}: off the map")
+        need(0 < x < MAPW - 1 and 0 <= y < MAPW, f"{ew}: off the map")
         need(sum(1 for e2 in L["events"] if e2["at"] == (x, y)) == 1, f"{ew}: two events on one cell")
         code = []
         for a in e["do"]:
@@ -455,8 +461,8 @@ for li, L in enumerate(C.LEVELS):
         EV_ROWS.append((x, y, 1 if e.get("once") else 0, len(EV_SCRIPT)))
         EV_SCRIPT += code
     EV_START.append(len(EV_ROWS))
-    for y in range(16):
-        for x in range(16):
+    for y in range(MAPW):
+        for x in range(MAPW):
             if m[y][x] == 'S':
                 need(any(e["at"] == (x, y) for e in L["events"]), f"{where}: stairs at {x},{y} lead nowhere")
     # every open cell reachable from where you arrive (doors, secret walls and
@@ -474,9 +480,9 @@ for li, L in enumerate(C.LEVELS):
             if passable(nx, ny) and (nx, ny) not in seen:
                 seen.add((nx, ny))
                 st.append((nx, ny))
-    lost = [(x, y) for y in range(16) for x in range(16) if passable(x, y) and (x, y) not in seen]
+    lost = [(x, y) for y in range(MAPW) for x in range(MAPW) if passable(x, y) and (x, y) not in seen]
     need(not lost, f"{where}: unreachable cells {lost}" + (" (solid decorations count as walls)" if solid else ""))
-    DECOR_ROWS.append([(OBJKIND[k], y * 16 + x) for k, x, y in decor])
+    DECOR_ROWS.append([(OBJKIND[k], y * MAPW + x) for k, x, y in decor])
     if L.get("shop"):
         sh = L["shop"]
         need(sh["weapons"] < len(C.WEAPONS) and sh["armors"] < len(C.ARMORS), f"{where}: shop stock past the item lists")
@@ -487,6 +493,7 @@ NEV = len(EV_ROWS)
 need(NEV <= 128, "at most 128 events (ev_done bits)")
 need(len(EV_SCRIPT) < 65536, "event scripts too long")
 NOBJ = sum(len(L.get("objects", [])) for L in C.LEVELS)
+need(NOBJ <= 250, "at most 250 objects in all")
 
 # ---- monster texts must fit the battle messages (with 2-3 digit numbers)
 for k, md in C.MONSTERS.items():
@@ -525,7 +532,7 @@ for nm in SCREEN_NAMES:
              f"screens.txt [{nm}]: field '{f}' is {w} wide, it needs " + ("exactly " if f in FIELD_EXACT else "at least ")
              + str(FIELD_MIN[f]))
 check_text(C.TEXT["intro"], "intro")
-MAP_HELP = f"MAP  L/R STEP MODE|UP DRINK {CONS[0]}  2 EXIT"
+MAP_HELP = f"MAP  L/R STEP MODE|UP DRINK {CONS[0]}  C EXIT"
 check_text(MAP_HELP, "automap help (first consumable's name)")
 for t in C.TEXT["ending"]:
     check_text(t, "ending")
@@ -533,20 +540,21 @@ for t in C.TEXT["ending"]:
 
 # ----------------------------------------------------------------------------- projection
 def qtable():
-    """q = round(4*hh), hh = half wall height in logical rows = 16/perp"""
+    """q = round(4*hh), hh = half wall height in logical rows = 16/perp;
+    a wall column is TW texels over 2*hh rows"""
     Wt, V0, ST = [], [], []
     for q in range(256):
         hh = max(q, 1) / 4.0
         w = 0
         while w < HALF and w + 0.5 < hh:
             w += 1
-        step = 16.0 / hh
-        st = int(step * 256)                    # floor: never overshoot
-        v0 = 16.0 - (w - 0.5) * step if w else 0.0
+        step = TW / 2.0 / hh
+        st = min(65535, int(step * 256))        # floor: never overshoot
+        v0 = TW / 2.0 - (w - 0.5) * step if w else 0.0
         v0i = int(math.ceil(v0 * 256)) if w else 0
         if w:
             last = v0i + st * (2 * w - 1)
-            while last >= 32 * 256:             # keep inside the 32-texel column
+            while last >= TW * 256:             # keep inside the column
                 v0i -= 1
                 last -= 1
             assert v0i >= 0
@@ -598,7 +606,7 @@ def build_pose(pa, pb, th):
 
     rays, floors = [], []
     for x in range(W):
-        xc = (x + 0.5 - 32) / 32.0
+        xc = (x + 0.5 - XF) / XF
         D = (F[0] + R[0] * xc, F[1] + R[1] * xc)
         # ---- DDA (t = forward/perpendicular distance since F.D == 1)
         ca, cb = cell_of(pa, pb)
@@ -627,7 +635,7 @@ def build_pose(pa, pb, th):
             else:
                 fr = (hb + 0.5) - math.floor(hb + 0.5)
                 tc = 1 - fr if D[0] > 0 else fr
-            tci = min(31, max(0, int(tc * 32)))
+            tci = min(TW - 1, max(0, int(tc * TW)))
             ents.append((cid((ca, cb)), q_of(tt), tci | (side << 7)))
         rays.append(ents)
         # ---- floor samples, nearest row first
@@ -638,15 +646,15 @@ def build_pose(pa, pb, th):
             Pa, Pb = pa + d * D[0], pb + d * D[1]
             c = cell_of(Pa, Pb)
             u, v = Pa + 0.5 - c[0], Pb + 0.5 - c[1]
-            iu, iv = min(15, int(u * 16)), min(15, int(v * 16))
-            off = iu * 16 + iv
+            iu, iv = min(TF - 1, int(u * TF)), min(TF - 1, int(v * TF))
+            off = iu * TF + iv
             i = cid(c)
             if runs and runs[-1][0] == i:
                 runs[-1][1].append(off)
             else:
                 runs.append((i, [off]))
         floors.append(runs)
-    sky = int(round(th / 90.0 * 64)) & 63
+    sky = int(round(th / 90.0 * 128)) & 127      # sky column = (sky + x) & 127
     cl = sorted(cells.items(), key=lambda kv: kv[1])
     assert len(cl) < 255, f"too many cells in pose: {len(cl)}"
     return [c for c, _ in cl], rays, floors, sky
@@ -660,70 +668,62 @@ def world_from_canon(lu, lv, f):
     return x, y
 
 
-def flat_page(tex, f, parity):
-    out = bytearray(256)
-    for iu in range(16):
-        for iv in range(16):
-            lu, lv = (iu + 0.5) / 16 - 0.5, (iv + 0.5) / 16 - 0.5
+def flat_page(tex, f):
+    """one rotation of a flat, texels doubled (colour * 0x11), offset iu*TF+iv"""
+    out = bytearray(TF * TF)
+    for iu in range(TF):
+        for iv in range(TF):
+            lu, lv = (iu + 0.5) / TF - 0.5, (iv + 0.5) / TF - 0.5
             wx, wy = world_from_canon(lu, lv, f)
-            tx = min(15, max(0, int((wx + 0.5) * 16)))
-            ty = min(15, max(0, int((wy + 0.5) * 16)))
-            c = int(tex[ty][tx])
-            out[iu * 16 + iv] = (c << 4) if parity == 0 else c
+            tx = min(TF - 1, max(0, int((wx + 0.5) * TF)))
+            ty = min(TF - 1, max(0, int((wy + 0.5) * TF)))
+            out[iu * TF + iv] = int(tex[ty][tx]) * 0x11
     return out
 
 
 # ----------------------------------------------------------------------------- banks
 BANK = 16384
 POSEBANK0 = 2                         # 22 camera poses: ray lists, billboard + scale tables
-SPRBANK = POSEBANK0 + NPOSE           # billboard sprites, 8 frames per bank
-NSPRBANK = (len(SPRITES) + 7) // 8
+POSEBANK = 2 * BANK                   # a pose takes two 16 KiB slots (Genesis: 32 KiB, flat ROM)
+SPRBANK = POSEBANK0 + 2 * NPOSE           # billboard sprites, 2 frames per bank (consecutive banks)
+NSPRBANK = (len(SPRITES) + 1) // 2
 DATABANK = SPRBANK + NSPRBANK         # title / ending logos, maps, minimap tiles
 TEXTBANK = DATABANK + 1               # event / bump messages (grow with content)
-THEMEBANK0 = TEXTBANK + 1             # per texture set: floor bank, wall bank, door bank
-THEMEBANK = {tn: THEMEBANK0 + 3 * i for i, tn in enumerate(THEME_NAMES)}
-NBANKS = THEMEBANK0 + 3 * len(THEME_NAMES)
+THEMEBANK0 = TEXTBANK + 1             # per texture set: one blob in consecutive banks
+# Genesis texture blob (flat ROM, addressed with 32-bit pointers).  Every
+# texel is stored once, doubled (colour * 0x11): the renderer masks the nibble
+# it needs (0xF0 even columns, 0x0F odd) or writes both (column pairs and the
+# half-detail view drawn while moving).
+#   SKY_OFF   sky: 128 columns x 24 rows, column-major
+#   FLAT_OFF  flats: per flat 4 rotations x TF*TF, offset iu*TF + iv
+#   WALL_OFF  walls: 8 types (4 plain, door, locked, stairs, extra) x 2 shades
+#             x TW columns x TW rows, column-major: column index
+#             ((type-1)*2 + shade)*TW + tc, TW bytes each
+SKY_OFF, FLAT_OFF = 0x0000, 0x1000
+WALL_OFF = FLAT_OFF + 5 * 4 * TF * TF
+THEME_BYTES = WALL_OFF + 8 * 2 * TW * TW
+THEME_SLOTS = (THEME_BYTES + 0x3FFF) // 0x4000
+THEMEBANK = {tn: THEMEBANK0 + THEME_SLOTS * i for i, tn in enumerate(THEME_NAMES)}
+NBANKS = THEMEBANK0 + THEME_SLOTS * len(THEME_NAMES)
 need(NBANKS <= 256, "ROM too big")
 
 
-def build_floor_bank(T):
-    b = bytearray(BANK)
-    # chunky->planar: page p = left pair (c0<<4|c1) -> bits 7..4, page 4+p = right pair -> bits 3..0
-    for p in range(4):
-        for x in range(256):
-            c0, c1 = x >> 4, x & 15
-            l = (0xC0 if (c0 >> p) & 1 else 0) | (0x30 if (c1 >> p) & 1 else 0)
-            b[p * 256 + x] = l
-            b[(4 + p) * 256 + x] = l >> 4
-    # sky: 0x0800 + parity*1536 + col*24 + row
-    for par in range(2):
-        for col in range(64):
-            for row in range(24):
-                c = int(T["sky"][row][col])
-                b[0x800 + par * 1536 + col * 24 + row] = (c << 4) if par == 0 else c
-    # flats: page 0x14 + (t*4+f)*2 + parity
+def build_theme_blob(T):
+    b = bytearray(THEME_SLOTS * BANK)
+    for col in range(SKYW):
+        for row in range(24):
+            b[SKY_OFF + col * 24 + row] = int(T["sky"][row][col]) * 0x11
     for ti, tex in enumerate(T["flats"]):
-        need(np.shape(tex) == (16, 16), "floor / ceiling textures must be 16x16")
         for f in range(4):
-            for par in range(2):
-                pg = 0x14 + (ti * 4 + f) * 2 + par
-                assert pg < 0x40
-                b[pg * 256:(pg + 1) * 256] = flat_page(tex, f, par)
-    return b
-
-
-def build_wall_bank(walls):
-    b = bytearray(BANK)
-    for t, tex in enumerate(walls):
+            o = FLAT_OFF + (ti * 4 + f) * TF * TF
+            b[o:o + TF * TF] = flat_page(tex, f)
+    for t, tex in enumerate(T["wall_a"] + T["wall_b"]):
         for s in range(2):
-            for par in range(2):
-                base = ((t * 2 + s) * 2 + par) * 1024
-                for c in range(32):
-                    for r in range(32):
-                        col = int(tex[r][c])
-                        if s:
-                            col = DARK[col]
-                        b[base + c * 32 + r] = (col << 4) if par == 0 else col
+            for c in range(TW):
+                o = WALL_OFF + ((t * 2 + s) * TW + c) * TW
+                for r in range(TW):
+                    col = int(tex[r][c])
+                    b[o + r] = (DARK[col] if s else col) * 0x11
     return b
 
 
@@ -738,7 +738,7 @@ def spr_tables(scale, lift):
         t = int(math.floor(bottom - hi + 0.5))
         top.append(max(-128, min(127, t)))
         hgt.append(min(255, hi))
-        step = (32 * 256) // min(255, hi)
+        step = (SW * 256) // min(255, hi)
         st.append(step)
         w2.append(min(255, hi) // 2)
     return top, hgt, st, w2
@@ -754,25 +754,26 @@ def scale_tables():
     return b
 
 
-SCALE_OFF = 0x2600       # scale tables live in every pose bank (slot 2), 4 pages per class
+SCALE_OFF = 0x6000       # scale tables live in every pose bank (slot 2), 4 pages per class
 
 
 def build_sprite_bank(first):
+    """frames first, first+1: per frame and column parity (colour << 4 for even
+    screen columns, colour for odd; 0xFF transparent) SW columns of SW rows"""
     b = bytearray([0xFF]) * BANK
-    for fi, spr in enumerate(SPRITES[first:first + 8]):
+    for fi, spr in enumerate(SPRITES[first:first + 2]):
+        a = np.asarray(spr, dtype=int).T                # column-major
         for par in range(2):
-            base = (fi * 2 + par) * 1024
-            for c in range(32):
-                for r in range(32):
-                    v = int(spr[r][c])
-                    b[base + c * 32 + r] = 0xFF if v == TRANSP else ((v << 4) if par == 0 else v)
+            base = (fi * 2 + par) * SW * SW
+            v = np.where(a == TRANSP, 0xFF, (a << 4) if par == 0 else a).astype(np.uint8)
+            b[base:base + SW * SW] = v.tobytes()
     return b
 
 
 # billboard table: object at the centre of canonical cell (da, db)
 BB_DA0, BB_DA1, BB_DB0, BB_DB1 = -8, 8, -2, 12
 BB_NA = BB_DA1 - BB_DA0 + 1
-BB_OFF = 0x3C00
+BB_OFF = 0x7800
 
 
 def billboard_table(pa, pb, th):
@@ -786,40 +787,43 @@ def billboard_table(pa, pb, th):
             t = va * F[0] + vb * F[1]
             u = va * R[0] + vb * R[1]
             if t < 0.45 or t > MAXD:
-                out += bytes([0, 0])
+                out += bytes([0, 0, 0])
                 continue
-            xc = int(math.floor(32 + 32 * u / t))
+            xc = int(math.floor(XF + XF * u / t))
             q = max(1, min(255, int(round(16.0 / t * 4))))
             hh = q / 4.0
-            if xc + hh < -2 or xc - hh > 66 or xc < -100 or xc > 127:
-                out += bytes([0, 0])
+            if xc + 2 * hh < -2 or xc - 2 * hh > W + 2:
+                out += bytes([0, 0, 0])
                 continue
-            out += bytes([xc & 255, q])
+            out += bytes([xc & 255, (xc >> 8) & 255, q])
     return out
 
 
-POSE_HDR = 0x0900      # after the 5-page q table + 4 delta pages
+POSE_HDR = 0x0D00      # after the 5-page q table + 4 x 512 bytes of cell deltas
 
 
 def build_pose_bank(pose):
     cells, rays, floors, sky = build_pose(*pose)
-    b = bytearray(BANK)
+    b = bytearray(POSEBANK)
     for q in range(256):
         b[0x000 + q] = QW[q]
         b[0x100 + q] = QV0[q] & 255
         b[0x200 + q] = QV0[q] >> 8
         b[0x300 + q] = QST[q] & 255
         b[0x400 + q] = QST[q] >> 8
-    # packed map-index deltas per facing: world idx = (cy*16+cx + delta) & 255
+    # map-index deltas per facing, big-endian words:
+    # world idx = (cy*MAPW + cx + delta) & (MAPW*MAPW - 1)
     for f in range(4):
         for i, (a, bb) in enumerate(cells):
             dx, dy = [(a, -bb), (bb, a), (-a, bb), (-bb, -a)][f]
-            b[0x500 + f * 256 + i] = (dy * 16 + dx) & 255
+            dv = (dy * MAPW + dx) & 0xFFFF
+            b[0x500 + f * 512 + 2 * i] = dv >> 8
+            b[0x500 + f * 512 + 2 * i + 1] = dv & 255
     h = POSE_HDR
     b[h + 0] = len(cells)
     b[h + 1] = sky
     coltab = h + 16
-    celltab = coltab + 256
+    celltab = coltab + 4 * W
     for i, (a, bb) in enumerate(cells):
         assert -128 <= a < 128 and -128 <= bb < 128
         b[celltab + 2 * i] = a & 255
@@ -833,14 +837,16 @@ def build_pose_bank(pose):
         b[p] = 0xFF
         b[p + 1] = Q_FOG
         p += 2
+        p += p & 1                            # floor runs: word-aligned
         fp = p
         for ci, offs in floors[x]:
             b[p] = ci
             b[p + 1] = len(offs)
             p += 2
-            for o in offs:
-                b[p] = o
-                p += 1
+            for o in offs:                    # texel offsets: big-endian words
+                b[p] = o >> 8
+                b[p + 1] = o & 255
+                p += 2
         b[coltab + 4 * x + 0] = (0x8000 + rp) & 255
         b[coltab + 4 * x + 1] = (0x8000 + rp) >> 8
         b[coltab + 4 * x + 2] = (0x8000 + fp) & 255
@@ -989,7 +995,7 @@ T_ARROW = T_FRAME + 8
 # 192-line display never shows (tiles 496..503)
 MM_TILES = (list(range(HUD_BASE + len(HUD), 448)) + list(range(496, 504)))[:9]
 need(len(MM_TILES) == 9, "no VRAM left for the minimap tiles")
-MMT_OFF = 0x2C00                          # in the data bank, 288 bytes per texture set
+MMT_OFF = 0x3000                          # in the data bank, 288 bytes per texture set
 
 
 def minimap_tiles(tn):
@@ -1100,7 +1106,7 @@ def logo_overlay(lines):
     return runs + [0xFF]
 
 
-LOGO = logo_overlay([("SMS", 3), ("DUNGEON", 20)])
+LOGO = logo_overlay([("GENESIS", 3), ("DUNGEON", 20)])
 THE_END = logo_overlay([("THE END", 16)])
 LOGO_OFF, END_OFF, MAPS_OFF = 0x0000, 0x1000, 0x2000     # data bank layout
 assert len(LOGO) <= END_OFF and len(THE_END) <= 0x1000
@@ -1163,17 +1169,19 @@ def emit_tables():
 #define MON(kind) (&mon_tab[(kind) - 1])
 extern const MonDef mon_tab[NMON];
 extern const unsigned char kind_flags[NKINDS + 1], kind_cls[NKINDS + 1], kind_frame[NKINDS + 1], kind_bump[NKINDS + 1];
-#define MAP_DATA (0x8000 + 0x2000)        /* level maps, 256 bytes each, in DATA_BANK */
+#define MAP_DATA (0x8000 + 0x2000)        /* level maps, MAP_CELLS bytes each, in DATA_BANK */
 extern const unsigned char ev_start[NLEVELS + 1], ev_x[NEV], ev_y[NEV], ev_once[NEV];
-extern const unsigned char dec_start[NLEVELS + 1], dec_kind[], dec_cell[];   /* scenery: kind, y*16+x */
+extern const unsigned char dec_start[NLEVELS + 1], dec_kind[];   /* scenery: kind ... */
+extern const unsigned short dec_cell[];                           /* ... and cell y*MAP_W+x */
 extern const unsigned int ev_code[NEV];
 extern const unsigned char ev_script[];
 extern const char * const level_name[NLEVELS];
 extern const unsigned char level_music[NLEVELS], level_theme[NLEVELS], level_open[NLEVELS];
 extern const unsigned char theme_kinds[];             /* 128 per theme: cell kinds for render.c */
-extern const unsigned char theme_bank[];              /* 3 per theme: floor, walls, doors      */
+extern const unsigned char theme_bank[];              /* per theme: first bank of its texture blob */
 extern const unsigned char theme_mapcol[];            /* 32 per theme: automap colour per map byte */
 extern const unsigned char obj_init[NOBJ * 5];
+extern const unsigned char obj_start[NLEVELS + 1];   /* level l's objects: obj_start[l] .. [l+1]-1 */
 extern const char * const weapon_name[NWEAPONS];
 extern const char * const armor_name[NARMORS];
 extern const unsigned char weapon_atk[NWEAPONS], armor_def[NARMORS];
@@ -1217,7 +1225,7 @@ extern const char * const text_ending[3];""")
     for r in DECOR_ROWS:
         ds.append(ds[-1] + len(r))
     S_.append(c_array("dec_start", ds) + c_array("dec_kind", [k for r in DECOR_ROWS for k, _ in r] or [0]) +
-              c_array("dec_cell", [c for r in DECOR_ROWS for _, c in r] or [0]))
+              c_array("dec_cell", [c for r in DECOR_ROWS for _, c in r] or [0], "unsigned short"))
     S_.append(c_array("ev_x", [r[0] for r in EV_ROWS]) + c_array("ev_y", [r[1] for r in EV_ROWS]) +
               c_array("ev_once", [r[2] for r in EV_ROWS]) + c_array("ev_code", [r[3] for r in EV_ROWS], "unsigned int"))
     S_.append(c_array("ev_script", EV_SCRIPT))
@@ -1227,12 +1235,16 @@ extern const char * const text_ending[3];""")
     S_.append(c_array("level_open", [THEME[L["theme"]]["open"] for L in C.LEVELS]))
     S_.append(c_array("theme_kinds", [b for tn in THEME_NAMES for b in THEME[tn]["kinds"]]))
     S_.append(c_array("theme_mapcol", [b for tn in THEME_NAMES for b in THEME[tn]["mapcol"]]))
-    S_.append(c_array("theme_bank", [THEMEBANK[tn] + i for tn in THEME_NAMES for i in range(3)]))
+    S_.append(c_array("theme_bank", [THEMEBANK[tn] for tn in THEME_NAMES]))
     objs = []
     for li, L in enumerate(C.LEVELS):
         for k, x, y, n in L.get("objects", []):
             objs += [OBJKIND[k], li, x, y, n]
     S_.append(c_array("obj_init", objs))
+    os_ = [0]
+    for L in C.LEVELS:
+        os_.append(os_[-1] + len(L.get("objects", [])))
+    S_.append(c_array("obj_start", os_))       # objects stay on their level: a range each
     S_.append(c_strings("weapon_name", [w[0] for w in C.WEAPONS]) + c_strings("armor_name", [a[0] for a in C.ARMORS]))
     S_.append(c_array("weapon_atk", [w[1] for w in C.WEAPONS]) + c_array("armor_def", [a[1] for a in C.ARMORS]))
     S_.append(c_array("weapon_cost", [w[2] for w in C.WEAPONS], "unsigned int") +
@@ -1257,7 +1269,7 @@ extern const char * const text_ending[3];""")
 def write_meta():
     """what tools/simrender.py and the tests need to know about this build"""
     import json
-    meta = dict(levels=[dict(id=L["id"], name=L["name"], banks=[THEMEBANK[L["theme"]] + i for i in range(3)],
+    meta = dict(levels=[dict(id=L["id"], name=L["name"], banks=[THEMEBANK[L["theme"]]],
                              kinds=THEME[L["theme"]]["kinds"]) for L in C.LEVELS],
                 kinds={k: dict(id=OBJKIND[k], cls=KIND_CLS[k], frame=KIND_FRAME[k]) for k in KINDS},
                 maps=[list(lb) for lb in LEVEL_BYTES], spr_bank=SPRBANK, pose_bank0=POSEBANK0, messages=MESSAGES,
@@ -1280,11 +1292,11 @@ def main():
     banks = {}
     for tn in THEME_NAMES:
         T = THEME[tn]
-        banks[THEMEBANK[tn]] = build_floor_bank(T)
-        banks[THEMEBANK[tn] + 1] = build_wall_bank(T["wall_a"])
-        banks[THEMEBANK[tn] + 2] = build_wall_bank(T["wall_b"])
+        blob = build_theme_blob(T)
+        for k in range(THEME_SLOTS):
+            banks[THEMEBANK[tn] + k] = blob[k * BANK:(k + 1) * BANK]
     for i in range(NSPRBANK):
-        banks[SPRBANK + i] = build_sprite_bank(i * 8)
+        banks[SPRBANK + i] = build_sprite_bank(i * 2)
     db = bytearray(BANK)                      # misc data bank (mapped into slot 2 on demand)
     db[LOGO_OFF:LOGO_OFF + len(LOGO)] = bytes(LOGO)
     db[END_OFF:END_OFF + len(THE_END)] = bytes(THE_END)
@@ -1306,7 +1318,8 @@ def main():
     stats = []
     for i, ps in enumerate(PL):
         bb, used, nc = build_pose_bank(ps)
-        banks[POSEBANK0 + i] = bb
+        banks[POSEBANK0 + 2 * i] = bb[:BANK]
+        banks[POSEBANK0 + 2 * i + 1] = bb[BANK:]
         stats.append((i, used, nc))
     for fn in os.listdir(OUT):                # drop banks of an older layout
         if fn.startswith("bank") and fn.endswith(".bin"):
@@ -1331,8 +1344,12 @@ def main():
     with open(os.path.join(OUT, "gen.h"), "w") as f:
         f.write("/* generated by tools/gen.py from tools/content.py - do not edit */\n#ifndef GEN_H\n#define GEN_H\n")
         f.write(f"#define VIEW_W {W}\n#define VIEW_H {H}\n#define SUBSTEPS {S}\n#define NPOSE {NPOSE}\n")
+        f.write(f"#define NTHEMES {len(THEME_NAMES)}\n")
         f.write(f"#define POSE_BANK0 {POSEBANK0}\n#define ROM_BANKS {NBANKS}\n#define POSE_HDR (0x8000+0x{POSE_HDR:04X})\n")
         f.write(f"#define Q_FOG {Q_FOG}\n#define FLOOR_ROWS {FLOOR_ROWS}\n")
+        f.write(f"#define MAP_W {MAPW}\n#define MAP_SHIFT {MAPW.bit_length() - 1}\n#define MAP_CELLS {MAPW * MAPW}\n")
+        f.write(f"#define TEX_W {TW}\n#define TEX_F {TF}\n#define SKY_OFF 0x{SKY_OFF:04X}\n#define FLAT_OFF 0x{FLAT_OFF:04X}\n"
+                f"#define WALL_OFF 0x{WALL_OFF:05X}UL\n#define TEX_NONE 0xFFFF\n")
         f.write(f"#define T_BG {T_BG}\n#define T_FONT {T_FONT}\n#define T_FRAME {T_FRAME}\n#define T_ARROW {T_ARROW}\n#define HUD_TILES {len(HUD)}\n")
         f.write(f"#define VIEW_TX {VIEW_TX}\n#define VIEW_TY {VIEW_TY}\n")
         f.write("/* screen layouts: tools/screens.txt */\n")
@@ -1397,18 +1414,18 @@ def contact_sheet():
             for xx in range(len(t[0])):
                 if int(t[yy][xx]) != TRANSP:
                     img.putpixel((x0 + xx, y0 + yy), rgb(int(t[yy][xx])))
-    rows = len(THEME_NAMES) + (len(SPRITES) + 11) // 12
-    img = Image.new("RGB", (34 * 13, 36 * rows), (255, 0, 255))
+    rows = len(THEME_NAMES) + (len(SPRITES) + 11) // 12   # (68 px rows)
+    img = Image.new("RGB", (max(66 * 8 + 34 * 5 + 130, 66 * 12), 68 * rows), (255, 0, 255))
     for r, tn in enumerate(THEME_NAMES):
         T = THEME[tn]
         x = 0
         for t in T["wall_a"] + T["wall_b"]:
-            paste(img, t, x, r * 36); x += 34
+            paste(img, t, x, r * 68); x += 66
         for t in T["flats"]:
-            paste(img, t, x, r * 36); x += 18
-        paste(img, T["sky"], x, r * 36)
+            paste(img, t, x, r * 68); x += 34
+        paste(img, T["sky"], x, r * 68)
     for i, t in enumerate(SPRITES):
-        paste(img, t, (i % 12) * 34, (len(THEME_NAMES) + i // 12) * 36)
+        paste(img, t, (i % 12) * 66, len(THEME_NAMES) * 68 + (i // 12) * 68)
     img.resize((img.width * 3, img.height * 3), Image.NEAREST).save(os.path.join(OUT, "textures.png"))
 
 
