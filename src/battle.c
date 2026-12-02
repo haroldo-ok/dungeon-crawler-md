@@ -102,7 +102,11 @@ static void hide_arrow(void)
 
 static void show_arrow(unsigned char t)
 {
-    md_arrow(VIEW_TX * 8 + LINE_X[e_n - 1][t] * 2 - 8, VIEW_TY * 8 + 4);   /* 16x16 pointer */
+    /* 16x16 pointer just above the monster: its top row from the scale tables */
+    const unsigned char *tb = (const unsigned char *)BANK_ADDR(SCALE_BANK) + (unsigned short)kind_cls[e_kind] * 0x400;
+    short y = (short)(signed char)tb[LINE_Q[e_n - 1]] * 2 - 18;
+    if (y < 0) y = 0;
+    md_arrow(VIEW_TX * 8 + LINE_X[e_n - 1][t] * 4 - 8, VIEW_TY * 8 + y);
     wait_vblank();
 }
 
@@ -111,8 +115,9 @@ unsigned char ui_menu(const char **items, unsigned char n)
 {
     unsigned char sel = 0, i, x, mx, my;
     clear_menu();
-    if (fld(F_W)) print(fx, fy, "L/R CHOOSE  B OK  C BACK");
+    if (fld(F_W)) { panel_row(fy); print(fx, fy, "L/R CHOOSE  B OK  C BACK"); }
     fld(F_U);
+    panel_row(fy);
     mx = fx; my = fy;
     for (;;) {
         for (i = 0, x = mx; i < n; i++) {
@@ -142,8 +147,9 @@ static unsigned char pick_target(void)
     for (i = 0; i < e_n; i++) if (e_hp[i]) { alive++; t = i; }
     if (alive == 1) return t;
     for (t = 0; !e_hp[t]; t++) ;
+    if (fld(F_W)) panel_row(fy);
     fld(F_U);
-    clear_row(fy);
+    panel_row(fy);
     print(fx + 2, fy, "WHICH ONE?");
     for (;;) {
         unsigned short p;

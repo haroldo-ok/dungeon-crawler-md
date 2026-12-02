@@ -52,7 +52,7 @@ static unsigned char xk[128];        /* cell kinds: W at +0, F at +0x20, C at +0
 #endif
 static unsigned char col_pair[VIEW_W];
 /* Half detail: frames in the middle of a step or turn are drawn as 64
-   column pairs (doubled texels, every other ray); the frame you stop on is
+   column pairs (every other ray, two bytes a row); the frame you stop on is
    full 128-column detail. */
 static unsigned char half;  /* even x: x and x+1 show the same texels */
 const unsigned char *tex_sky, *tex_flat, *tex_wall;   /* the current level's texture set */
@@ -68,13 +68,12 @@ unsigned char vis_x[MAX_VIS], vis_y[MAX_VIS], vis_frame[MAX_VIS], vis_type[MAX_V
 #define COLTAB (HDR + 16)
 
 #ifndef C_KERNELS                   /* unrolled 68000 loops: src/kernels.s */
-void k_wall(unsigned char *p, const unsigned char *tex, unsigned short acc, unsigned short step, unsigned short n,
-            unsigned short mask);
-void k_wall2(unsigned char *p, const unsigned char *tex, unsigned short acc, unsigned short step, unsigned short n);
+void k_wallq(unsigned char *p, const unsigned char *tex, unsigned short q);     /* compiled scalers */
 void k_clear(unsigned char *buf);
 void k_floor_col(unsigned char *fl, unsigned char *ce, const unsigned char *fp, unsigned short rows,
-                 const unsigned char *flats, unsigned short mask, const unsigned char *sky,
-                 const unsigned char *cfc);
+                 const unsigned char *flats, const unsigned char *sky, const unsigned char *cfc);
+void k_floor_col2(unsigned char *fl, unsigned char *ce, const unsigned char *fp, unsigned short rows,
+                  const unsigned char *flats, const unsigned char *sky, const unsigned char *cfc);
 void k_raywalk(const unsigned char *coltab, const unsigned char *s2, const unsigned char *cellw,
                          struct ColV *cv, unsigned short f, unsigned short xstep);
 #endif
@@ -145,14 +144,15 @@ static void ray_walk(void)
 
 static void floor_column(unsigned char x)
 {
-    unsigned char mask = half ? 0xFF : (x & 1) ? 0x0F : 0xF0;
-    unsigned char rows = 24 - col_W[x];
-    unsigned char *fl = FB_COL(x) + 4 * 47;
+    unsigned char pair = half;
+    unsigned char rows = VIEW_HALF - col_W[x];
+    unsigned char *fl = FB_COL(x) + 4 * (VIEW_H - 1);
     unsigned char *ce = FB_COL(x);
     const unsigned char *fp = S2 + LE16(COLTAB + 4 * x + 2);
-    const unsigned char *sky = tex_sky + (unsigned short)(((unsigned char)(HDR[1] + x)) & 127) * 24;
+    const unsigned char *sky = tex_sky + (unsigned short)(((unsigned char)(HDR[1] + x)) & 127) * SKY_H;
 #ifndef C_KERNELS
-    k_floor_col(fl, ce, fp, rows, tex_flat, mask, sky, cell_fc);
+    if (pair) k_floor_col2(fl, ce, fp, rows, tex_flat, sky, cell_fc);
+    else k_floor_col(fl, ce, fp, rows, tex_flat, sky, cell_fc);
 #else
     unsigned char lf = CELL_FP(fp[0]), lc = CELL_CP(fp[0]), blocked = 0;
     while (rows) {
@@ -163,19 +163,12 @@ static void floor_column(unsigned char x)
         ft = tex_flat + ((unsigned short)lf << 10);
         const unsigned char *offs = fp + 2;
         k = cnt < rows ? cnt : rows;
-        if (lc) {
-            const unsigned char *ctx = tex_flat + ((unsigned short)(lc - 1) << 10);
-            for (j = 0; j < k; j++) {
-                unsigned short o = (offs[2 * j] << 8) | offs[2 * j + 1];
-                *fl |= ft[o] & mask; fl -= 4;
-                *ce |= ctx[o] & mask; ce += 4;
-            }
-        } else {
-            for (j = 0; j < k; j++) {
-                unsigned short o = (offs[2 * j] << 8) | offs[2 * j + 1];
-                *fl |= ft[o] & mask; fl -= 4;
-                *ce |= sky[j] & mask; ce += 4;
-            }
+        for (j = 0; j < k; j++) {
+            unsigned short o = (offs[2 * j] << 8) | offs[2 * j + 1];
+            unsigned char f = ft[o], c = lc ? tex_flat[((unsigned short)(lc - 1) << 10) + o] : sky[j];
+            fl[0] = f; ce[0] = c;
+            if (pair) { fl[1] = f; ce[1] = c; }
+            fl -= 4; ce += 4;
         }
         sky += k;
         fp += 2 + 2 * cnt;
@@ -184,37 +177,29 @@ static void floor_column(unsigned char x)
 #endif
 }
 
+/* walls (and fog) cover the rows the floor and ceiling leave: with them the
+   whole column is written, so the buffer needs no clearing */
 static void wall_column(unsigned char x)
 {
-    unsigned char w = col_W[x], n;
+    unsigned char w = col_W[x], n, pair;
     unsigned char *p;
     if (!w || ((x & 1) && col_pair[x - 1])) return;   /* drawn with its pair */
-    p = FB_COL(x) + 4 * (24 - w);
+    p = FB_COL(x) + 4 * (VIEW_HALF - w);
     n = 2 * w;
+    pair = !(x & 1) && col_pair[x];
     if (col_tex[x] != TEX_NONE) {
-        unsigned short acc = col_acc[x], st = col_step[x];
         const unsigned char *tex = tex_wall + ((unsigned long)col_tex[x] * TEX_W);
-        if (!(x & 1) && col_pair[x]) {               /* both columns: whole bytes */
 #ifndef C_KERNELS
-            k_wall2(p, tex, acc, st, n);
+        k_wallq(p, tex, col_q[x]);
+        if (pair) k_wallq(p + 1, tex, col_q[x]);      /* x + 1 too */
 #else
-            while (n--) { *p = tex[acc >> 8]; p += 4; acc += st; }
+        unsigned short acc = col_acc[x], st = col_step[x];
+        while (n--) { p[0] = tex[acc >> 8]; if (pair) p[1] = p[0]; p += 4; acc += st; }
 #endif
-            return;
-        }
-        {
-            unsigned char mask = (x & 1) ? 0x0F : 0xF0;
-#ifndef C_KERNELS
-            k_wall(p, tex, acc, st, n, mask);
-#else
-            while (n--) {
-                *p |= tex[acc >> 8] & mask;
-                p += 4;
-                acc += st;
-            }
-#endif
-        }
-    }                                /* fog: the cleared buffer is already black */
+    } else {                         /* fog: black beyond the view distance */
+        unsigned char both = half;   /* (a fog column is never a merged pair) */
+        while (n--) { p[0] = 0; if (both) p[1] = 0; p += 4; }
+    }
 }
 
 /* Billboards.  Every object stands at a cell centre, and the camera has only
@@ -256,7 +241,7 @@ static void draw_objects(void)
     }
     for (j = 0; j < n; j++) {
         unsigned char k = ord[j], frame = vis_frame[k], dq;
-        const unsigned char *tb = S2 + SCALE_TAB + (unsigned short)vis_type[k] * 0x400;
+        const unsigned char *tb = (const unsigned char *)BANK_ADDR(SCALE_BANK) + (unsigned short)vis_type[k] * 0x400;
         signed char top;
         unsigned char hgt;
         unsigned short step, ustep;
@@ -268,12 +253,13 @@ static void draw_objects(void)
         top = (signed char)tb[q];
         hgt = tb[0x100 + q];
         step = tb[0x200 + q] | (tb[0x300 + q] << 8);
-        ustep = step >> 1;               /* columns are half a row wide: 2*hgt columns */
-        x0 = o_xc[j] - hgt; x1 = o_xc[j] + hgt;
+        ustep = step;                    /* square pixels: hgt columns wide */
+        x0 = o_xc[j] - (hgt >> 1); x1 = x0 + hgt;
         ys = top < 0 ? 0 : top;
-        ye = top + hgt; if (ye > 48) ye = 48;
+        ye = top + hgt; if (ye > VIEW_H) ye = VIEW_H;
         if (ys >= ye) continue;
-        sbase = (const unsigned char *)BANK_ADDR(SPR_BANK) + ((unsigned long)frame << 13);
+        /* SPR_PER_BANK frames of 64x64 bytes (4 KiB) a bank, banks consecutive */
+        sbase = (const unsigned char *)BANK_ADDR(SPR_BANK) + ((unsigned long)frame << 12);
         v0 = (unsigned short)(ys - top) * step;
         xs = x0 < 0 ? 0 : x0;
         if (x1 > VIEW_W) x1 = VIEW_W;
@@ -283,20 +269,16 @@ static void draw_objects(void)
             unsigned short acc;
             unsigned char *p;
             const unsigned char *tex;
-            if (col_q[x] >= dq) continue;
-            /* frame: 8 KiB = two parity copies of 64 columns x 64 rows */
-            tex = sbase + ((unsigned short)(x & 1) << 12) + ((unsigned short)uc << 6);
+            if (col_q[x & ~half] >= dq) continue;   /* (half detail: odd columns have no rays) */
+            tex = sbase + ((unsigned short)uc << 6);
             acc = v0;
             p = FB_COL(x) + 4 * ys;
             nn = ye - ys;
-            {
-                unsigned char keep = (x & 1) ? 0xF0 : 0x0F;
-                while (nn--) {
-                    unsigned char t = tex[acc >> 8];
-                    if (t != SPR_CLEAR) *p = (*p & keep) | t;
-                    p += 4;
-                    acc += step;
-                }
+            while (nn--) {
+                unsigned char t = tex[acc >> 8];
+                if (t != SPR_CLEAR) *p = t;
+                p += 4;
+                acc += step;
             }
         }
     }
@@ -308,9 +290,7 @@ void render_frame(void)
 {
     unsigned char x;
     MAP_SLOT2(POSE_BANK0 + 2 * r_pose);  /* this pose's ray tables (32 KiB)  */
-#ifndef C_KERNELS
-    half = r_pose != 0 && !NO_HALF;
-#endif
+    half = r_pose != 0 && !NO_HALF;   /* (the C reference too: kernel_equiv) */
     PROF0();
     prof_stage = 1;
     setup_cells();
@@ -319,11 +299,6 @@ void render_frame(void)
     ray_walk();
     PROF(2);
     prof_stage = 3;
-#ifndef C_KERNELS
-    k_clear(fb_cur);
-#else
-    { unsigned short i; for (i = 0; i < VIEW_BYTES; i++) fb_cur[i] = 0; }
-#endif
     for (x = 0; x < VIEW_W; x += 1 + half) floor_column(x);
     PROF(3);
     prof_stage = 4;

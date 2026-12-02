@@ -3,46 +3,47 @@
    SRAM.  This is the only file besides core.c and rom_header.c that sees
    SGDK; the game code goes through plat.h.
 
-   Video: H32 (256 px, like the SMS) x 224 lines.  The SMS's 32x24-tile screen
-   sits in 32x32 planes scrolled down 16 lines, so it is centred with a
-   two-row border above and below.  Game tile n lives at VRAM tile TBASE + n.
+   Video: H32 (256 px) x 224 lines, 32x28 tiles: the 3D view fills the top
+   32x24 tiles (256x192), a 4-row HUD strip sits below it.  Planes are 32x32,
+   scrolled down one line (VOFS) so the view starts on an odd line.  Game
+   tile n lives at VRAM tile TBASE + n.
 
-   Plane A (palette 1) is the HUD: frames, text, minimap; over the 3D view it
-   holds a transparent tile.  Plane B (palette 0, all 16 colours for the view)
-   holds the view: 16x6 tiles of 128x48 pixels.  Buffer 0 (game tiles 0..95)
-   sits in plane B rows VIEW_TY.., buffer 1 (96..191) 16 rows lower; both are
-   mapped once at boot.  An H-interrupt every other line sets plane B's
-   vertical scroll from a per-line table: inside the view each pixel row is
-   shown on two lines (128x96 on screen for 48 rendered rows and 3 KiB of DMA
-   a frame), and which table it reads selects the buffer, so a flip is one
-   pointer write.
+   Plane A (palette 1) is the HUD: text, the minimap, messages and menus;
+   over the view it holds a transparent tile except where something is shown.
+   Plane B (palette 0, all 16 colours for the view) holds the view: 32x12
+   tiles of 128x96 pixels two screen pixels wide.  Buffer 0 (game tiles
+   0..383) sits in plane B rows 0..11, buffer 1 (384..767) in rows 16..27;
+   both are mapped once at boot.  An H-interrupt every other line sets plane
+   B's vertical scroll from a per-line table: each pixel row is shown on two
+   lines (256x192 on screen for 96 rendered rows), and which table it reads
+   selects the buffer, so a flip is one pointer write.  A finished view (12
+   KiB) goes up in four 3 KiB DMAs, one per VBlank.
 
    Nothing outside the interrupts talks to the VDP while the game runs: name-
    table writes go to a RAM shadow + dirty-row mask, and a finished view is
-   DMA'd to the back buffer and flipped in one VBlank.                     */
+   DMA'd to the back buffer and flipped in VBlanks.                        */
 #include <genesis.h>
 #include "engine.h"
 #include "core.h"
 
 #define TBASE      256               /* clear of SGDK's system + font tiles   */
-#define ARROW_TILE (TBASE + 512)     /* 4 tiles: the 16x16 battle pointer     */
-#define T_HOLE     192               /* all-zero tile: see-through / blank    */
-#define VOFS       17                /* 24 SMS rows centred in 224 lines; odd so the
-                                        view starts on an odd line, where the
-                                        every-other-line H-interrupt lands */
+#define ARROW_TILE (TBASE + T_POINTER)   /* 4 tiles: the 16x16 battle pointer */
+#define VOFS       1                 /* odd, so the view starts on an odd line, where
+                                        the every-other-line H-interrupt lands */
+#define VIEW_LINES (VIEW_TROWS * 8)  /* 192 */
+#define DMA_CHUNK  3072              /* view bytes uploaded per VBlank           */
 #define HUD_ATTR   TILE_ATTR(PAL1, 0, 0, 0)
-#define VIEW_Y0    (VOFS + VIEW_TY * 8)   /* first screen line of the view   */
 
 static u16 nt_shadow[32 * 32];       /* plane A */
 static volatile u32 nt_dirty;
 static u16 vs_tab[2][256];           /* plane B vertical scroll for the next line, per buffer */
 static const u16 *volatile vs_cur = vs_tab[0];
-static volatile u8 view_covered = 1; /* HUD drew over the view: re-open it at the next flip */
 static u8 hud_black;                 /* palette-1 slot that stands in for black */
 volatile unsigned short title_skip;
 static volatile u16 pad_cur;
 static volatile s16 arrow_x, arrow_y;
 static volatile u8 arrow_dirty;
+TESTHOOK volatile u16 vint_lines, vint_start, vint_dma;   /* VInt timing (tests) */
 
 unsigned short pad_status(void) { return pad_cur; }
 void ints_off(void) { SYS_disableInts(); }
@@ -59,42 +60,38 @@ void nt_put(unsigned char x, unsigned char y, unsigned short t)
 {
     nt_shadow[(y << 5) | (x & 31)] = HUD_ATTR | (TBASE + t);
     nt_dirty |= 1UL << (y & 31);
-    if (y >= VIEW_TY && y < VIEW_TY + 12 && x >= VIEW_TX && x < VIEW_TX + 16) view_covered = 1;
 }
 
 void nt_fill(unsigned char x, unsigned char y, unsigned char n, unsigned short t)
 {
     u16 *p = nt_shadow + ((y << 5) | (x & 31));
-    if (y >= VIEW_TY && y < VIEW_TY + 12 && x < VIEW_TX + 16 && x + n > VIEW_TX) view_covered = 1;
     t = HUD_ATTR | (TBASE + t);
     while (n--) *p++ = t;
     nt_dirty |= 1UL << (y & 31);
 }
 
-/* the view shows buffer buf.  Plane A's view area is see-through; screens
-   like status cover it with text, and the next flip opens it again (the
-   SMS's flip rewrote the view's name table the same way) */
+/* plane B's scroll for the view's first lines: no H-interrupt comes before
+   them (line 1), so the VInt sets it */
+static void top_scroll(void)
+{
+    *(vu32 *)0xC00004 = 0x40020010;                 /* VSRAM write, plane B       */
+    *(vu16 *)0xC00000 = vs_cur[0];
+}
+
+/* the view shows buffer buf */
 static void show_buffer(u8 buf)
 {
     vs_cur = vs_tab[buf];
-    if (view_covered) {
-        u16 tx, ty;
-        view_covered = 0;
-        for (ty = 0; ty < 12; ty++) {
-            u16 *p = nt_shadow + ((VIEW_TY + ty) << 5) + VIEW_TX;
-            for (tx = 0; tx < 16; tx++) p[tx] = TBASE + T_HOLE;
-            nt_dirty |= 1UL << (VIEW_TY + ty);
-        }
-    }
+    top_scroll();
 }
 
 /* line doubling.  vs(L) makes screen line L show plane B line L + vs(L):
-   inside the view, plane line VIEW_TY*8 + (L - VIEW_Y0) / 2.  The value only
+   inside the view, plane line 16*8*buf + (L - VOFS) / 2.  The value only
    changes every second line, so an H-interrupt every other line, sampling
    the V counter, keeps it in step. */
 static s16 vs_line(s16 L, u8 buf)
 {
-    if (L >= VIEW_Y0 && L < VIEW_Y0 + 96) return (VIEW_TY + 16 * buf) * 8 + ((L - VIEW_Y0) >> 1) - L;
+    if (L >= VOFS && L < VOFS + VIEW_LINES) return 16 * 8 * buf + ((L - VOFS) >> 1) - L;
     return -VOFS;
 }
 
@@ -106,7 +103,7 @@ static HINTERRUPT_CALLBACK hint_cb(void)
     u16 l = *(vu8 *)0xC00008;                       /* V counter: line just drawn */
     *(vu32 *)0xC00004 = 0x40020010;                 /* VSRAM write, plane B       */
     *(vu16 *)0xC00000 = vs_cur[l];
-    if (l >= VIEW_Y0 + 96 && l < 224)               /* below the view: off until  */
+    if (l >= VOFS + VIEW_LINES && l < 224)          /* below the view: off until  */
         *(vu16 *)0xC00004 = reg0_hint_off;          /* the next VInt (a latched one
                                                        fires right after it: ignore) */
 }
@@ -213,23 +210,42 @@ static u16 read_pad(void)
     return m;
 }
 
+static u16 line_now(void)            /* lines since the VBlank began (224) */
+{
+    u16 v = *(vu8 *)0xC00008;
+    return v >= 224 ? v - 224 : v + 38;
+}
+
 static void md_vint(void)
 {
+    u16 t0 = line_now();
+    if (t0 > vint_start) vint_start = t0;
     *(vu16 *)0xC00004 = reg0_hint_on;               /* H-interrupts back on       */
+    top_scroll();
     JOY_update();
     pad_cur = read_pad();
     frame_isr();                     /* counters, music, pad edges (core.c)    */
 
     if (!(flip_pending | nt_dirty | view_pal_dirty | arrow_dirty)) return;
-    /* VDP work.  Like SGDK's own VBlank DMA: raise XGM2's bus protection
-       (the Z80 keeps playing from its buffers and stays off the 68000 bus)
-       and take the Z80 bus once for the whole batch. */
+    /* VDP work.  Raise XGM2's bus protection (the Z80 keeps playing from its
+       own buffers and stays off the 68000 bus) but don't halt the Z80: a
+       view goes up in a 3 KiB DMA every VBlank, and halting it that long
+       (about 15 lines a frame) would slow the music by 6%. */
     Z80_enableBusProtection();
-    Z80_requestBus(TRUE);
-    if (flip_pending) {              /* 3 KiB of tiles + a pointer: one VBlank */
-        DMA_doDma(DMA_VRAM, view_buf[pend_src], (TBASE + pend_buf * 96) * 32, VIEW_BYTES / 2, 2);
-        show_buffer(pend_buf);
-        flip_done();
+    if (flip_pending) {              /* 12 KiB of tiles in 3 KiB pieces, then a pointer */
+        static u16 done;
+        if (done >= VIEW_BYTES) {    /* all up last time: flip first thing, before   */
+            done = 0;                /* any DMA can push it past the view's first line */
+            show_buffer(pend_buf);
+            flip_done();
+        } else {
+            u16 n = VIEW_BYTES - done > DMA_CHUNK ? DMA_CHUNK : VIEW_BYTES - done;
+            u16 t1 = line_now();
+            DMA_doDma(DMA_VRAM, view_buf[pend_src] + done, (TBASE + pend_buf * VIEW_TILES) * 32 + done, n / 2, 2);
+            done += n;
+            t1 = line_now() - t1;
+            if (t1 > vint_dma) vint_dma = t1;
+        }
     }
     if (nt_dirty) {
         u32 d = nt_dirty;
@@ -247,8 +263,12 @@ static void md_vint(void)
         VDP_setSpriteFull(0, arrow_x, arrow_y, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL1, 1, 0, 0, ARROW_TILE), 0);
         VDP_updateSprites(1, CPU);
     }
-    Z80_releaseBus();
     Z80_disableBusProtection();
+    {   /* (tests: the latest line a VInt ever ended on; past 261 wraps to 0..) */
+        u16 v = *(vu8 *)0xC00008;
+        u16 l = v >= 224 ? v - 224 : v + 38;
+        if (l > vint_lines) vint_lines = l;
+    }
 }
 
 void md_init(void)
@@ -294,19 +314,20 @@ void md_init(void)
         PAL_setColors(16, pal, 16, CPU);
     }
 
-    VDP_fillTileData(0, TBASE, 384, TRUE);
+    VDP_fillTileData(0, TBASE, T_HOLE + 1, TRUE);
     md_upload_sms_tiles(hud_tiles, T_BG, HUD_TILES);
     make_arrow();
     for (i = 0; i < 32 * 32; i++) nt_shadow[i] = HUD_ATTR | (TBASE + T_BG);
     nt_dirty = 0xFFFFFFFFUL;
-    {   /* plane B, once: blank, with the two view buffers at rows VIEW_TY and VIEW_TY + 16 */
+    {   /* plane B, once: the two view buffers at rows 0..11 and 16..27 */
         u16 row[32], b, tx, ty;
         for (ty = 0; ty < 32; ty++) {
             for (tx = 0; tx < 32; tx++) row[tx] = TBASE + T_HOLE;
             for (b = 0; b < 2; b++)
-                if (ty >= VIEW_TY + 16 * b && ty < VIEW_TY + 16 * b + 6)
-                    for (tx = 0; tx < 16; tx++)
-                        row[VIEW_TX + tx] = TILE_ATTR(PAL0, 0, 0, 0) | (TBASE + b * 96 + tx * 6 + (ty - VIEW_TY - 16 * b));
+                if (ty >= 16 * b && ty < 16 * b + VIEW_TILES / 32)
+                    for (tx = 0; tx < 32; tx++)
+                        row[tx] = TILE_ATTR(PAL0, 0, 0, 0) |
+                                  (TBASE + b * VIEW_TILES + tx * (VIEW_TILES / 32) + (ty - 16 * b));
             VDP_setTileMapDataRow(BG_B, row, ty, 0, 32, CPU);
         }
     }
@@ -316,7 +337,12 @@ void md_init(void)
     for (i = 0; i < 256; i++) {
         u8 b;
         for (b = 0; b < 2; b++) {
-            s16 L = (i + 1 >= VIEW_Y0 && i + 1 < VIEW_Y0 + 96) ? i + 1 : i + 2;
+            s16 L = (i + 1 >= VOFS && i + 1 < VOFS + VIEW_LINES) ? i + 1 : i + 2;
+            /* below the view (plane B is under the opaque HUD strip there)
+               hold the value for the view's first line: the last H-interrupt
+               of a frame - and the latched one that fires as the VInt turns
+               them back on - leave it for line 1, which no H-interrupt precedes */
+            if (L >= VOFS + VIEW_LINES) L = VOFS;
             vs_tab[b][i] = (u16)vs_line(L, b);
         }
     }

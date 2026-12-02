@@ -19,7 +19,7 @@ CHECK_ONLY = "--check" in sys.argv
 _args = [a for a in sys.argv[1:] if not a.startswith("--")]
 OUT = _args[0] if _args else "gen"
 
-W, H, HALF = 128, 48, 24         # logical view (Genesis: each logical pixel = 1x2 screen pixels)
+from proj import W, H, HALF, VK, QR, qtable   # the view's projection (shared with mkkernels.py)
 XF = W / 2.0                     # columns per unit at distance 1 (90 deg FOV)
 FOCAL = 32.0                     # logical px per unit at distance 1 (90 deg FOV)
 S = 6                            # sub-steps per move / turn
@@ -51,9 +51,11 @@ FONTSET = set(" !'+,-./0123456789:>?ABCDEFGHIJKLMNOPQRSTUVWXYZ|")
 # See the comments at the top of that file for the format.
 import re
 SCREEN_NAMES = ["explore", "battle", "status", "ending", "title"]
+SCR_W, SCR_H = 32, 28            # Genesis H32: 32x28 tiles
+VIEW_TW, VIEW_TH = 32, 24        # the view: 256x192, the top of every screen
 FIELDS = "nhplkigsuwexqadroft"           # F_* ids, in this order
 FIELD_SCREENS = dict(n="*", h="explore battle status", p="explore battle status", l="explore battle status ending",
-                     k="explore", i="explore status", g="explore ending", s="*", u="*", w="*", e="battle",
+                     k="explore status", i="explore status", g="explore status ending", s="*", u="*", w="*", e="battle",
                      x="status", q="status", a="status", d="status", r="status", o="status", f="ending", t="ending")
 FRAME_CH = "#@"
 
@@ -73,20 +75,20 @@ def parse_screens(path):
         if cur is None:
             need(not ln.strip(), f"screens.txt line {no}: text before the first [screen]")
             continue
-        need(len(ln.rstrip()) <= 32, f"screens.txt line {no}: wider than 32 tiles")
+        need(len(ln.rstrip()) <= SCR_W, f"screens.txt line {no}: wider than {SCR_W} tiles")
         secs[cur].append(ln.rstrip())
     for nm in SCREEN_NAMES:
         need(nm in secs, f"screens.txt: [{nm}] is missing")
         rows = secs[nm]
         while rows and not rows[-1]:
             rows.pop()
-        need(len(rows) <= 24, f"screens.txt [{nm}]: more than 24 rows")
-        secs[nm] = [r.ljust(32) for r in rows + [""] * (24 - len(rows))]
+        need(len(rows) <= SCR_H, f"screens.txt [{nm}]: more than {SCR_H} rows")
+        secs[nm] = [r.ljust(SCR_W) for r in rows + [""] * (SCR_H - len(rows))]
     return secs
 
 
 def cells_of(grid, ch):
-    return [(x, y) for y in range(24) for x in range(32) if grid[y][x] == ch]
+    return [(x, y) for y in range(SCR_H) for x in range(SCR_W) if grid[y][x] == ch]
 
 
 def rect_of(cells, what):
@@ -122,14 +124,18 @@ for nm in SCREEN_NAMES:
     g = SCR[nm]
     where = f"screens.txt [{nm}]"
     info = dict(fields={}, frames=[], view=None, mm=None)
-    for y in range(24):
-        for x in range(32):
+    for y in range(SCR_H):
+        for x in range(SCR_W):
             ch = g[y][x]
             need(ch == " " or ch in FRAME_CH or ch in "vm" or ch in FIELDS or (ch in FONTSET and ch != "|"),
                  f"{where} row {y} col {x}: {ch!r} is not text, a frame or a known field")
     if cells_of(g, "v"):
-        info["view"] = rect_of(cells_of(g, "v"), f"{where}: the view 'v'")
-        need(info["view"][2:] == (16, 12), f"{where}: the view must be 16x12 tiles")
+        # the view is the box around the 'v's; minimap, fields, text and frames
+        # inside it are drawn over the picture (blanks there are see-through)
+        vc = cells_of(g, "v")
+        x0, y0 = min(c[0] for c in vc), min(c[1] for c in vc)
+        info["view"] = (x0, y0, max(c[0] for c in vc) - x0 + 1, max(c[1] for c in vc) - y0 + 1)
+        need(info["view"] == (0, 0, VIEW_TW, VIEW_TH), f"{where}: the view must fill the top {VIEW_TW}x{VIEW_TH} tiles")
     if cells_of(g, "m"):
         info["mm"] = rect_of(cells_of(g, "m"), f"{where}: the minimap 'm'")
     for f in FIELDS:
@@ -143,7 +149,7 @@ for nm in SCREEN_NAMES:
         info["fields"][f] = (x0, y0, w)
         if f in "suw":
             for yy in range(y0, y0 + h):
-                need(set(g[yy]) <= {f, " "}, f"{where}: row {yy} holds the '{f}' field and something else")
+                need(set(g[yy]) <= {f, " ", "v"}, f"{where}: row {yy} holds the '{f}' field and something else")
     for ch in FRAME_CH:
         info["frames"] += [(ch,) + r for r in frames_of(g, ch, where)]
     SCR_INFO[nm] = info
@@ -167,27 +173,50 @@ need(MSG_W >= 22, "screens.txt: the message box 's' must be at least 22 wide")
 
 def screen_ops(nm):
     """draw list for one screen (see draw_screen in src/hud.c):
-    1 y = clear row, 2 x y n = blank run, 3 x0 y0 x1 y1 = frame, 4 x y n chars = text, 0 = end"""
+    1 y = blank row, 2 x y n = blank run, 3 x0 y0 x1 y1 = frame, 4 x y n chars = text,
+    5 x y n = opaque run (a panel over the view), 0 = end.  Blank means
+    see-through over the view (rows 0..VIEW_TH-1) and the background below it."""
     g, e = SCR[nm], SCR["explore"]
     info = SCR_INFO[nm]
     ops = []
     keep = lambda row: any(c in FRAME_CH + "vm" for c in row)
     efr = set(SCR_INFO["explore"]["frames"])
+    blank = lambda c: c in " v"
+    inside = set()                                     # frame interiors over the view: opaque
+    for fr in info["frames"]:
+        _, x0, y0, x1, y1 = fr
+        inside |= {(x, y) for x in range(x0 + 1, x1) for y in range(y0 + 1, y1)}
 
     def text_runs(y, row):
         x = 0
-        while x < 32:
+        while x < SCR_W:
             if row[x] in FONTSET and row[x] != " " and row[x] != "|":
                 x1 = x
-                while x1 < 32 and ((row[x1] in FONTSET and row[x1] != "|" and row[x1] != " ") or
-                                   (row[x1] == " " and x1 + 1 < 32 and row[x1 + 1] in FONTSET and row[x1 + 1] not in " |")):
+                while x1 < SCR_W and ((row[x1] in FONTSET and row[x1] != "|" and row[x1] != " ") or
+                                      (row[x1] == " " and x1 + 1 < SCR_W and row[x1 + 1] in FONTSET and row[x1 + 1] not in " |")):
                     x1 += 1
                 ops.extend([4, x, y, x1 - x] + [ord(c) for c in row[x:x1]])
                 x = x1
             else:
                 x += 1
-    for y in range(24):
+
+    def runs(y, test, op):
+        x = 0
+        while x < SCR_W:
+            if test(x):
+                x1 = x
+                while x1 < SCR_W and test(x1):
+                    x1 += 1
+                ops.extend([op, x, y, x1 - x])
+                x = x1
+            else:
+                x += 1
+    for y in range(SCR_H):
         row = g[y]
+        if nm == "explore" and y < VIEW_TH:            # the view rows: see-through,
+            ops += [1, y]                              # then what floats over them
+            text_runs(y, row)
+            continue
         if nm != "explore" and row == e[y]:
             continue                                   # as the explore screen drew it
         if not keep(row):
@@ -195,16 +224,8 @@ def screen_ops(nm):
             text_runs(y, row)
             continue
         if nm != "explore":                            # blank what explore had here
-            x = 0
-            while x < 32:
-                if row[x] == " " and e[y][x] != " ":
-                    x1 = x
-                    while x1 < 32 and row[x1] == " " and e[y][x1] != " ":
-                        x1 += 1
-                    ops += [2, x, y, x1 - x]
-                    x = x1
-                else:
-                    x += 1
+            runs(y, lambda x: blank(row[x]) and not blank(e[y][x]) and (x, y) not in inside, 2)
+        runs(y, lambda x: (x, y) in inside and not (row[x] in FONTSET and row[x] not in " |"), 5)
         text_runs(y, "".join(c if c in FONTSET else " " for c in row))
     for fr in info["frames"]:
         if nm == "explore" or fr not in efr:
@@ -244,17 +265,17 @@ def check_text(text, where, lines=2):
 SIZE_NAMES = list(C.SIZES)
 SPR_CLASS = [C.SIZES[k] for k in SIZE_NAMES]
 need(len(SPR_CLASS) <= 5, "at most 5 sprite SIZES (scale tables share the pose banks)")
-need(not set(C.MONSTERS) & set(C.PROPS) and not set(C.DECOR) & (set(C.MONSTERS) | set(C.PROPS)),
-     "MONSTERS, PROPS and DECOR need different names")
-KINDS = list(C.MONSTERS) + list(C.PROPS) + list(C.DECOR)
+NPCS = getattr(C, "NPCS", {})
+KINDS = list(C.MONSTERS) + list(C.PROPS) + list(NPCS) + list(C.DECOR)
+need(len(KINDS) == len(set(KINDS)), "MONSTERS, PROPS, NPCS and DECOR need different names")
 NMON = len(C.MONSTERS)
 OBJKIND = {k: i + 1 for i, k in enumerate(KINDS)}
-TW, TF, SKYW = 64, 32, 128           # Genesis textures: walls 64x64, flats 32x32, sky 128x24
+TW, TF, SKYW, SKYH = 64, 32, 128, 48   # Genesis textures: walls 64x64, flats 32x32, sky 128x48
 SW = 64                              # sprite frames 64x64
 MAPW = 32                            # levels are MAPW x MAPW cells (a power of two)
 SPRITES, KIND_FRAME, KIND_CLS = [], {}, {}
 for k in KINDS:
-    d = C.MONSTERS.get(k) or C.PROPS.get(k) or C.DECOR[k]
+    d = C.MONSTERS.get(k) or C.PROPS.get(k) or NPCS.get(k) or C.DECOR[k]
     need(d["size"] in C.SIZES, f"{k}: unknown size {d['size']!r}")
     KIND_CLS[k] = SIZE_NAMES.index(d["size"])
     KIND_FRAME[k] = len(SPRITES)
@@ -265,7 +286,7 @@ for k in KINDS:
         SPRITES.append(d["sprite"])
 for i, s_ in enumerate(SPRITES):
     need(np.shape(s_) == (SW, SW), f"sprite frame {i}: must be {SW}x{SW}")
-KF_MONSTER, KF_BLOCKS, KF_BOSS, KF_SHOP = 1, 2, 4, 8
+KF_MONSTER, KF_BLOCKS, KF_BOSS, KF_SHOP, KF_TALK = 1, 2, 4, 8, 16
 ARMOR_DIV = {"full": 1, "half": 2, "none": 0}
 
 # ---- items
@@ -315,7 +336,7 @@ for tn, T in C.THEMES.items():
     need(len(chars) == len(set(chars)) and not set(chars) & set("DLSX"),
          f"theme {tn}: map characters clash: {chars}")
     need(T["open_as"] in T["opens"], f"theme {tn}: open_as must be an open char")
-    need(np.shape(T["sky"]) == (24, SKYW), f"theme {tn}: sky must be {SKYW}x24")
+    need(np.shape(T["sky"]) == (SKYH, SKYW), f"theme {tn}: sky must be {SKYW}x{SKYH}")
     # cell kinds (render.c): wall type+1; floor = flat*4 (+ facing at run time);
     # ceiling = flat*4+1 (+ facing), 0 = open sky.  A flat is 4 rotated 1 KiB copies.
     page = lambda name: flats.index(name) * 4
@@ -356,7 +377,10 @@ SONG_NAMES = [s[0] for s in C.SONGS]
 for need_song in ("TITLE", "BATTLE", "BOSS", "VICTORY", "GAMEOVER", "ENDING"):
     need(need_song in SONG_NAMES, f"SONGS needs {need_song}")
 OPS = {"END": 0, "MSG": 1, "ITEM": 2, "KEYS": 3, "GOLD": 4, "HEAL": 5, "TELE": 6, "STAIRS": 7,
-       "TAKE": 8, "OPEN": 9, "SOUND": 10, "WIN": 11}
+       "TAKE": 8, "OPEN": 9, "SOUND": 10, "WIN": 11,
+       # dialogue and quests (NPC talk scripts, but events can use them too)
+       "SAY": 12, "ASK": 13, "JMP": 14, "IFFLAG": 15, "IFITEM": 16, "IFGOLD": 17, "SET": 18, "CLEAR": 19,
+       "PAY": 20, "TAKEITEM": 21, "SHOP": 22}
 MESSAGES = []
 
 
@@ -367,11 +391,109 @@ def msg_id(text, where):
     return MESSAGES.index(text)
 
 
+FLAG_IDS, FLAGS_SET, FLAGS_TESTED = {}, set(), set()
+
+
+def flag_id(name, where):
+    need(isinstance(name, str) and name.isupper(), f"{where}: flag names are UPPERCASE words, not {name!r}")
+    if name not in FLAG_IDS:
+        FLAG_IDS[name] = len(FLAG_IDS)
+    need(len(FLAG_IDS) <= 32, "at most 32 quest flags")
+    return FLAG_IDS[name]
+
+
+def compile_acts(acts, ctx, base, top=True):
+    """actions -> bytecode (OP_* in gen.h).  Branches (IF, ASK) hold lists of
+    actions; jumps are absolute offsets into ev_script, so `base` is where this
+    code will start.  ctx: the level and cell the script runs on."""
+    ew, m, is_open = ctx["ew"], ctx["m"], ctx["is_open"]
+    code = []
+    def here():
+        return base + len(code)
+    def addr(v):
+        return [v & 255, v >> 8]
+    def branch(head, yes, no):
+        """head ends with a 2-byte 'jump if false' address, patched here"""
+        code.extend(head + [0, 0])
+        patch = len(code) - 2
+        code.extend(compile_acts(yes, ctx, here(), False))
+        if no:
+            code.extend([OPS["JMP"], 0, 0])
+            patch2 = len(code) - 2
+            code[patch:patch + 2] = addr(here())
+            code.extend(compile_acts(no, ctx, here(), False))
+            code[patch2:patch2 + 2] = addr(here())
+        else:
+            code[patch:patch + 2] = addr(here())
+    for a in acts:
+        op = a[0]
+        need(op in OPS and op not in ("END", "JMP", "IFFLAG", "IFITEM", "IFGOLD") or op == "IF",
+             f"{ew}: unknown action {op!r}")
+        if op == "IF":
+            cond, yes, no = a[1], a[2], (a[3] if len(a) > 3 else [])
+            while cond[0] == "NOT":
+                cond, yes, no = cond[1], no, yes
+            if cond[0] == "FLAG":
+                f = flag_id(cond[1], ew)
+                FLAGS_TESTED.add(cond[1])
+                head = [OPS["IFFLAG"], f]
+            elif cond[0] in ("ITEM", "KEYS"):
+                if cond[0] == "ITEM":
+                    need(cond[1] in CONS, f"{ew}: IF on unknown item {cond[1]!r}")
+                head = [OPS["IFITEM"], 0xFE if cond[0] == "KEYS" else CONS.index(cond[1]),
+                        cond[-1]]
+            elif cond[0] == "GOLD":
+                head = [OPS["IFGOLD"]] + addr(cond[1])
+            else:
+                raise ContentError(f"{ew}: unknown condition {cond!r} (FLAG, ITEM, KEYS, GOLD, NOT)")
+            branch(head, yes, no)
+            continue
+        if op == "ASK":
+            branch([OPS["ASK"], msg_id(a[1], ew)], a[2], a[3] if len(a) > 3 else [])
+            continue
+        code.append(OPS[op])
+        if op in ("MSG", "SAY"):
+            code.append(msg_id(a[1], ew))
+        elif op in ("ITEM", "TAKEITEM"):
+            need(a[1] in CONS, f"{ew}: unknown item {a[1]!r}")
+            code += [CONS.index(a[1]), a[2]]
+        elif op in ("KEYS",):
+            code.append(a[1])
+        elif op in ("GOLD", "PAY"):
+            need(0 < a[1] < 65536, f"{ew}: gold")
+            code += addr(a[1])
+        elif op in ("SET", "CLEAR"):
+            code.append(flag_id(a[1], ew))
+            FLAGS_SET.add(a[1])
+        elif op == "TELE":
+            need(is_open(a[1], a[2]), f"{ew}: teleport target is a wall")
+            code += [a[1], a[2], a[3] & 3]
+            ARRIVALS[ctx["li"]].append((a[1], a[2]))
+        elif op == "STAIRS":
+            tl = LEVEL_IDS.index(a[1])
+            tm = C.LEVELS[tl]["map"]
+            need(tm[a[3]][a[2]] not in THEME[C.LEVELS[tl]["theme"]]["walls"] - set("DLX"),
+                 f"{ew}: stairs arrive in a wall")
+            code += [tl, a[2], a[3], a[4] & 3]
+        elif op == "TAKE":
+            need(any((ox, oy) == (ctx["x"], ctx["y"]) for _, ox, oy, _ in ctx["objs"]), f"{ew}: TAKE but no object here")
+        elif op == "OPEN":
+            need(not is_open(a[1], a[2]) and m[a[2]][a[1]] != 'S', f"{ew}: OPEN target must be a wall")
+            code += [a[1], a[2]]
+            ctx["opened"].add((a[1], a[2]))
+        elif op == "SOUND":
+            need(a[1] in SOUNDS, f"{ew}: unknown sound {a[1]!r}")
+            code.append(SOUNDS[a[1]])
+    if top:
+        code.append(OPS["END"])
+    return code
+
+
 START_L = LEVEL_IDS.index(C.START[0])
 START = (START_L,) + tuple(C.START[1:])
 MAX_VIS = 16
 EV_ROWS, EV_SCRIPT, EV_START, LEVEL_BYTES, ARRIVALS = [], [], [0], [], {i: [] for i in range(len(C.LEVELS))}
-DECOR_ROWS = []
+DECOR_ROWS, OBJ_TALK = [], []
 ARRIVALS[START_L].append(START[1:3])
 for li, L in enumerate(C.LEVELS):
     for e in L["events"]:
@@ -414,6 +536,9 @@ for li, L in enumerate(C.LEVELS):
         if C.DECOR[k].get("blocks"):
             solid.add((x, y))
             need(not any(e["at"] == (x, y) for e in L["events"]), f"{where}: event at {x},{y} under a solid {k}")
+    for k, ox, oy, n in objs:               # merchants and people stand in the way too
+        if k in NPCS or C.PROPS.get(k, {}).get("blocks"):
+            solid.add((ox, oy))
     # events
     opened = set()
     for e in L["events"]:
@@ -421,46 +546,20 @@ for li, L in enumerate(C.LEVELS):
         ew = f"{where} event at {x},{y}"
         need(0 < x < MAPW - 1 and 0 <= y < MAPW, f"{ew}: off the map")
         need(sum(1 for e2 in L["events"] if e2["at"] == (x, y)) == 1, f"{ew}: two events on one cell")
-        code = []
-        for a in e["do"]:
-            op = a[0]
-            need(op in OPS and op != "END", f"{ew}: unknown action {op!r}")
-            code.append(OPS[op])
-            if op == "MSG":
-                code.append(msg_id(a[1], ew))
-            elif op == "ITEM":
-                need(a[1] in CONS, f"{ew}: unknown item {a[1]!r}")
-                code += [CONS.index(a[1]), a[2]]
-            elif op in ("KEYS",):
-                code.append(a[1])
-            elif op == "GOLD":
-                need(0 < a[1] < 65536, f"{ew}: gold")
-                code += [a[1] & 255, a[1] >> 8]
-            elif op == "TELE":
-                need(is_open(a[1], a[2]), f"{ew}: teleport target is a wall")
-                code += [a[1], a[2], a[3] & 3]
-                ARRIVALS[li].append((a[1], a[2]))
-            elif op == "STAIRS":
-                tl = LEVEL_IDS.index(a[1])
-                tm = C.LEVELS[tl]["map"]
-                need(tm[a[3]][a[2]] not in THEME[C.LEVELS[tl]["theme"]]["walls"] - set("DLX"),
-                     f"{ew}: stairs arrive in a wall")
-                code += [tl, a[2], a[3], a[4] & 3]
-            elif op == "TAKE":
-                need(any((ox, oy) == (x, y) for _, ox, oy, _ in objs), f"{ew}: TAKE but no object here")
-            elif op == "OPEN":
-                need(not is_open(a[1], a[2]) and m[a[2]][a[1]] != 'S', f"{ew}: OPEN target must be a wall")
-                code += [a[1], a[2]]
-                opened.add((a[1], a[2]))
-            elif op == "SOUND":
-                need(a[1] in SOUNDS, f"{ew}: unknown sound {a[1]!r}")
-                code.append(SOUNDS[a[1]])
-        code.append(0)
+        code = compile_acts(e["do"], dict(ew=ew, li=li, m=m, is_open=is_open, objs=objs, opened=opened, x=x, y=y),
+                            len(EV_SCRIPT))
         if m[y][x] == 'S':
             need(any(a[0] == "STAIRS" for a in e["do"]), f"{ew}: an event on stairs must use STAIRS")
         EV_ROWS.append((x, y, 1 if e.get("once") else 0, len(EV_SCRIPT)))
         EV_SCRIPT += code
     EV_START.append(len(EV_ROWS))
+    for k, ox, oy, n in objs:               # what each person says, compiled for where they stand
+        if k in NPCS:
+            OBJ_TALK.append(len(EV_SCRIPT))
+            EV_SCRIPT += compile_acts(NPCS[k]["talk"], dict(ew=f"{where} {k} at {ox},{oy}", li=li, m=m, is_open=is_open,
+                                                            objs=objs, opened=opened, x=ox, y=oy), len(EV_SCRIPT))
+        else:
+            OBJ_TALK.append(0xFFFF)
     for y in range(MAPW):
         for x in range(MAPW):
             if m[y][x] == 'S':
@@ -490,6 +589,11 @@ for li, L in enumerate(C.LEVELS):
     if any(k == "MERCHANT" or C.PROPS.get(k, {}).get("shop") for k, *_ in objs):
         need(L.get("shop"), f"{where}: a merchant but no shop")
 NEV = len(EV_ROWS)
+for f_ in sorted(FLAGS_TESTED - FLAGS_SET):
+    raise ContentError(f"quest flag {f_} is tested but nothing ever SETs it")
+for k, d in NPCS.items():
+    need(len(d["name"]) <= 14 and not set(d["name"]) - FONTSET, f"NPC {k}: name at most 14 font characters")
+    need(d.get("talk"), f"NPC {k}: needs a talk script")
 need(NEV <= 128, "at most 128 events (ev_done bits)")
 need(len(EV_SCRIPT) < 65536, "event scripts too long")
 NOBJ = sum(len(L.get("objects", [])) for L in C.LEVELS)
@@ -539,39 +643,14 @@ for t in C.TEXT["ending"]:
 
 
 # ----------------------------------------------------------------------------- projection
-def qtable():
-    """q = round(4*hh), hh = half wall height in logical rows = 16/perp;
-    a wall column is TW texels over 2*hh rows"""
-    Wt, V0, ST = [], [], []
-    for q in range(256):
-        hh = max(q, 1) / 4.0
-        w = 0
-        while w < HALF and w + 0.5 < hh:
-            w += 1
-        step = TW / 2.0 / hh
-        st = min(65535, int(step * 256))        # floor: never overshoot
-        v0 = TW / 2.0 - (w - 0.5) * step if w else 0.0
-        v0i = int(math.ceil(v0 * 256)) if w else 0
-        if w:
-            last = v0i + st * (2 * w - 1)
-            while last >= TW * 256:             # keep inside the column
-                v0i -= 1
-                last -= 1
-            assert v0i >= 0
-        Wt.append(w)
-        V0.append(v0i)
-        ST.append(st)
-    return Wt, V0, ST
-
-
 QW, QV0, QST = qtable()
-Q_FOG = int(math.ceil(16.0 / MAXD * 4))
+Q_FOG = int(math.ceil(VK / MAXD * QR))
 W_FOG = QW[Q_FOG]
 FLOOR_ROWS = HALF - W_FOG
 
 
 def q_of(t):
-    return max(1, min(255, int(math.floor(16.0 / max(t, 0.01) * 4)) + 1))
+    return max(1, min(255, int(math.floor(VK / max(t, 0.01) * QR)) + 1))
 
 
 def poses():
@@ -641,8 +720,8 @@ def build_pose(pa, pb, th):
         # ---- floor samples, nearest row first
         runs = []
         for j in range(FLOOR_ROWS):
-            r = 23.5 - j
-            d = 16.0 / r
+            r = HALF - 0.5 - j
+            d = VK / r
             Pa, Pb = pa + d * D[0], pb + d * D[1]
             c = cell_of(Pa, Pb)
             u, v = Pa + 0.5 - c[0], Pb + 0.5 - c[1]
@@ -685,21 +764,23 @@ def flat_page(tex, f):
 BANK = 16384
 POSEBANK0 = 2                         # 22 camera poses: ray lists, billboard + scale tables
 POSEBANK = 2 * BANK                   # a pose takes two 16 KiB slots (Genesis: 32 KiB, flat ROM)
-SPRBANK = POSEBANK0 + 2 * NPOSE           # billboard sprites, 2 frames per bank (consecutive banks)
-NSPRBANK = (len(SPRITES) + 1) // 2
-DATABANK = SPRBANK + NSPRBANK         # title / ending logos, maps, minimap tiles
+SPRBANK = POSEBANK0 + 2 * NPOSE           # billboard sprites, 4 frames per bank (consecutive banks)
+SPR_PER_BANK, SPR_CLEAR = BANK // (SW * SW), 0x01
+NSPRBANK = (len(SPRITES) + SPR_PER_BANK - 1) // SPR_PER_BANK
+SCALEBANK = SPRBANK + NSPRBANK        # sprite scale tables (per size class, 4 pages each)
+DATABANK = SCALEBANK + 1              # title / ending logos, maps, minimap tiles
 TEXTBANK = DATABANK + 1               # event / bump messages (grow with content)
 THEMEBANK0 = TEXTBANK + 1             # per texture set: one blob in consecutive banks
 # Genesis texture blob (flat ROM, addressed with 32-bit pointers).  Every
 # texel is stored once, doubled (colour * 0x11): the renderer masks the nibble
 # it needs (0xF0 even columns, 0x0F odd) or writes both (column pairs and the
 # half-detail view drawn while moving).
-#   SKY_OFF   sky: 128 columns x 24 rows, column-major
+#   SKY_OFF   sky: 128 columns x 48 rows, column-major
 #   FLAT_OFF  flats: per flat 4 rotations x TF*TF, offset iu*TF + iv
 #   WALL_OFF  walls: 8 types (4 plain, door, locked, stairs, extra) x 2 shades
 #             x TW columns x TW rows, column-major: column index
 #             ((type-1)*2 + shade)*TW + tc, TW bytes each
-SKY_OFF, FLAT_OFF = 0x0000, 0x1000
+SKY_OFF, FLAT_OFF = 0x0000, 0x1800
 WALL_OFF = FLAT_OFF + 5 * 4 * TF * TF
 THEME_BYTES = WALL_OFF + 8 * 2 * TW * TW
 THEME_SLOTS = (THEME_BYTES + 0x3FFF) // 0x4000
@@ -711,8 +792,8 @@ need(NBANKS <= 256, "ROM too big")
 def build_theme_blob(T):
     b = bytearray(THEME_SLOTS * BANK)
     for col in range(SKYW):
-        for row in range(24):
-            b[SKY_OFF + col * 24 + row] = int(T["sky"][row][col]) * 0x11
+        for row in range(SKYH):
+            b[SKY_OFF + col * SKYH + row] = int(T["sky"][row][col]) * 0x11
     for ti, tex in enumerate(T["flats"]):
         for f in range(4):
             o = FLAT_OFF + (ti * 4 + f) * TF * TF
@@ -731,10 +812,10 @@ def spr_tables(scale, lift):
     """per q: top row, height rows, texel step (8.8), half width (columns)"""
     top, hgt, st, w2 = [], [], [], []
     for q in range(256):
-        hh = max(q, 1) / 4.0
+        hh = max(q, 1) / float(QR)
         size = scale * 2 * hh
         hi = max(2, int(round(size)))
-        bottom = 24 + hh - lift * 2 * hh
+        bottom = HALF + hh - lift * 2 * hh
         t = int(math.floor(bottom - hi + 0.5))
         top.append(max(-128, min(127, t)))
         hgt.append(min(255, hi))
@@ -754,26 +835,25 @@ def scale_tables():
     return b
 
 
-SCALE_OFF = 0x6000       # scale tables live in every pose bank (slot 2), 4 pages per class
+# the scale tables: one bank of their own, 4 pages per size class
 
 
 def build_sprite_bank(first):
-    """frames first, first+1: per frame and column parity (colour << 4 for even
-    screen columns, colour for odd; 0xFF transparent) SW columns of SW rows"""
-    b = bytearray([0xFF]) * BANK
-    for fi, spr in enumerate(SPRITES[first:first + 2]):
-        a = np.asarray(spr, dtype=int).T                # column-major
-        for par in range(2):
-            base = (fi * 2 + par) * SW * SW
-            v = np.where(a == TRANSP, 0xFF, (a << 4) if par == 0 else a).astype(np.uint8)
-            b[base:base + SW * SW] = v.tobytes()
+    """frames first .. first+3: SW columns of SW rows each, column-major, every
+    texel doubled (colour * 0x11, a whole byte = one view pixel); SPR_CLEAR
+    (0x01, never a doubled colour) is transparent"""
+    b = bytearray([SPR_CLEAR]) * BANK
+    for fi, spr in enumerate(SPRITES[first:first + SPR_PER_BANK]):
+        a = np.asarray(spr, dtype=int).T
+        v = np.where(a == TRANSP, SPR_CLEAR, a * 0x11).astype(np.uint8)
+        b[fi * SW * SW:(fi + 1) * SW * SW] = v.tobytes()
     return b
 
 
 # billboard table: object at the centre of canonical cell (da, db)
 BB_DA0, BB_DA1, BB_DB0, BB_DB1 = -8, 8, -2, 12
 BB_NA = BB_DA1 - BB_DA0 + 1
-BB_OFF = 0x7800
+BB_OFF = 0x7D00         # the billboard table: the end of every pose bank
 
 
 def billboard_table(pa, pb, th):
@@ -790,8 +870,8 @@ def billboard_table(pa, pb, th):
                 out += bytes([0, 0, 0])
                 continue
             xc = int(math.floor(XF + XF * u / t))
-            q = max(1, min(255, int(round(16.0 / t * 4))))
-            hh = q / 4.0
+            q = max(1, min(255, int(round(VK / t * QR))))
+            hh = q / float(QR)
             if xc + 2 * hh < -2 or xc - 2 * hh > W + 2:
                 out += bytes([0, 0, 0])
                 continue
@@ -851,11 +931,9 @@ def build_pose_bank(pose):
         b[coltab + 4 * x + 1] = (0x8000 + rp) >> 8
         b[coltab + 4 * x + 2] = (0x8000 + fp) & 255
         b[coltab + 4 * x + 3] = (0x8000 + fp) >> 8
-        assert p < SCALE_OFF, "pose bank overflow"
-    st = scale_tables()
-    assert SCALE_OFF + len(st) <= BB_OFF
-    b[SCALE_OFF:SCALE_OFF + len(st)] = st
+        assert p < BB_OFF, "pose bank overflow"
     bb = billboard_table(*pose)
+    assert BB_OFF + len(bb) <= POSEBANK
     b[BB_OFF:BB_OFF + len(bb)] = bb
     return b, p, len(cells)
 
@@ -910,7 +988,9 @@ FONT = {
     '?': ["01110", "10001", "00001", "00110", "00100", "00000", "00100"],
 }
 FONTCHARS = " " + "".join(sorted(k for k in FONT))
-HUD_BASE = 384                   # first HUD tile in VRAM (tiles 0..383 = two view buffers)
+VIEW_TILES = 32 * 12              # one view buffer: 128x96 pixels of 2 x 1 (rows doubled on screen)
+T_HOLE = 2 * VIEW_TILES           # an all-zero tile: see-through
+HUD_BASE = T_HOLE + 1             # first HUD tile (game tile numbers: VRAM tile TBASE + n)
 
 
 def planar_tile(px):
@@ -990,11 +1070,11 @@ T_ARROW = T_FRAME + 8
 
 # VIEW_TX, VIEW_TY: the view's position in tiles, from tools/screens.txt
 
-# minimap tiles: 9 per texture set, uploaded on level change into VRAM tiles
-# the HUD leaves free (441..447) and name table rows 24-27, which the
-# 192-line display never shows (tiles 496..503)
-MM_TILES = (list(range(HUD_BASE + len(HUD), 448)) + list(range(496, 504)))[:9]
-need(len(MM_TILES) == 9, "no VRAM left for the minimap tiles")
+# minimap tiles: 9 per texture set, uploaded on level change, after the HUD;
+# then the battle pointer sprite (4 tiles); all below 0xC000 - TBASE (md.c)
+MM_TILES = list(range(HUD_BASE + len(HUD), HUD_BASE + len(HUD) + 9))
+T_POINTER = MM_TILES[-1] + 1
+need(T_POINTER + 4 + 256 <= 0xC000 // 32, "no VRAM left below the planes")
 MMT_OFF = 0x3000                          # in the data bank, 288 bytes per texture set
 
 
@@ -1132,6 +1212,7 @@ def report():
           f"{len(C.PROPS)} props, {len(C.WEAPONS)} weapons, {len(C.ARMORS)} armours, {len(CONS)} consumables")
     print(f"         {NEV} events ({len(EV_SCRIPT)} script bytes), {len(MESSAGES)} messages, {NOBJ} objects, "
           f"{len(SPRITES)} sprite frames in {NSPRBANK} banks, ROM {NBANKS} banks")
+    print(f"         {len(NPCS)} NPCs, {len(FLAG_IDS)} quest flags ({', '.join(FLAG_IDS) or 'none'})")
     print(f"         {NDECOR} decorations; screens: view at {VIEW_TX},{VIEW_TY}, minimap "
           + (f"{MM[2]}x{MM[3]} at {MM[0]},{MM[1]}" if MM[2] else "off") + f", message width {MSG_W}")
 
@@ -1143,7 +1224,8 @@ def emit_tables():
     H.append(f"#define START_L {START[0]}\n#define START_X {START[1]}\n#define START_Y {START[2]}\n#define START_F {START[3]}")
     for k, v in OBJKIND.items():
         H.append(f"#define OBJ_{k} {v}")
-    H.append(f"#define KF_MONSTER {KF_MONSTER}\n#define KF_BLOCKS {KF_BLOCKS}\n#define KF_BOSS {KF_BOSS}\n#define KF_SHOP {KF_SHOP}")
+    H.append(f"#define KF_MONSTER {KF_MONSTER}\n#define KF_BLOCKS {KF_BLOCKS}\n#define KF_BOSS {KF_BOSS}\n#define KF_SHOP {KF_SHOP}\n#define KF_TALK {KF_TALK}")
+    H.append(f"#define NFLAGS {len(FLAG_IDS)}\n" + "".join(f"#define FLAG_{k} {v}\n" for k, v in FLAG_IDS.items()))
     for k, v in OPS.items():
         H.append(f"#define OP_{k} {v}")
     H.append(f"#define M_DOOR {DOOR_B}\n#define M_LOCKED {LOCKED_B}\n#define M_STAIRS {STAIRS_B}\n#define M_SECRET {SECRET_B}")
@@ -1180,6 +1262,7 @@ extern const unsigned char level_music[NLEVELS], level_theme[NLEVELS], level_ope
 extern const unsigned char theme_kinds[];             /* 128 per theme: cell kinds for render.c */
 extern const unsigned char theme_bank[];              /* per theme: first bank of its texture blob */
 extern const unsigned char theme_mapcol[];            /* 32 per theme: automap colour per map byte */
+extern const unsigned int obj_talk[NOBJ];          /* NPC talk script (ev_script offset) or 0xFFFF */
 extern const unsigned char obj_init[NOBJ * 5];
 extern const unsigned char obj_start[NLEVELS + 1];   /* level l's objects: obj_start[l] .. [l+1]-1 */
 extern const char * const weapon_name[NWEAPONS];
@@ -1213,6 +1296,11 @@ extern const char * const text_ending[3];""")
             md = C.MONSTERS[k]
             fl.append(KF_MONSTER | KF_BLOCKS | (KF_BOSS if md.get("boss") else 0))
             bu.append(0xFF)
+        elif k in NPCS:
+            fl.append(KF_BLOCKS | KF_TALK)
+            bu.append(0xFF)
+            cl.append(KIND_CLS[k]); fr.append(KIND_FRAME[k])
+            continue
         else:
             p = C.PROPS.get(k) or C.DECOR[k]
             fl.append((KF_BLOCKS if p.get("blocks") else 0) | (KF_SHOP if p.get("shop") else 0))
@@ -1241,6 +1329,7 @@ extern const char * const text_ending[3];""")
         for k, x, y, n in L.get("objects", []):
             objs += [OBJKIND[k], li, x, y, n]
     S_.append(c_array("obj_init", objs))
+    S_.append(c_array("obj_talk", OBJ_TALK, "unsigned int"))
     os_ = [0]
     for L in C.LEVELS:
         os_.append(os_[-1] + len(L.get("objects", [])))
@@ -1275,6 +1364,7 @@ def write_meta():
                 maps=[list(lb) for lb in LEVEL_BYTES], spr_bank=SPRBANK, pose_bank0=POSEBANK0, messages=MESSAGES,
                 objects=[(k, li, x, y, n) for li, L in enumerate(C.LEVELS) for k, x, y, n in L.get("objects", [])],
                 decor=[(k, li, x, y) for li, L in enumerate(C.LEVELS) for k, x, y in L.get("decor", [])],
+                flags=FLAG_IDS,
                 view=[VIEW_TX, VIEW_TY], minimap=list(MM), mm_tiles=MM_TILES,
                 font=FONTCHARS, t_font=T_FONT, t_bg=T_BG, t_frame=T_FRAME,
                 screen_ops={nm: screen_ops(nm) for nm in SCREEN_NAMES}, screen_rows={nm: SCR[nm] for nm in SCREEN_NAMES},
@@ -1296,7 +1386,10 @@ def main():
         for k in range(THEME_SLOTS):
             banks[THEMEBANK[tn] + k] = blob[k * BANK:(k + 1) * BANK]
     for i in range(NSPRBANK):
-        banks[SPRBANK + i] = build_sprite_bank(i * 2)
+        banks[SPRBANK + i] = build_sprite_bank(i * SPR_PER_BANK)
+    st = scale_tables()
+    assert len(st) <= BANK
+    banks[SCALEBANK] = bytes(st) + bytes(BANK - len(st))
     db = bytearray(BANK)                      # misc data bank (mapped into slot 2 on demand)
     db[LOGO_OFF:LOGO_OFF + len(LOGO)] = bytes(LOGO)
     db[END_OFF:END_OFF + len(THE_END)] = bytes(THE_END)
@@ -1343,7 +1436,10 @@ def main():
 
     with open(os.path.join(OUT, "gen.h"), "w") as f:
         f.write("/* generated by tools/gen.py from tools/content.py - do not edit */\n#ifndef GEN_H\n#define GEN_H\n")
-        f.write(f"#define VIEW_W {W}\n#define VIEW_H {H}\n#define SUBSTEPS {S}\n#define NPOSE {NPOSE}\n")
+        f.write(f"#define VIEW_W {W}\n#define VIEW_H {H}\n#define VIEW_HALF {HALF}\n#define SUBSTEPS {S}\n#define NPOSE {NPOSE}\n")
+        f.write(f"#define VIEW_TILES {VIEW_TILES}\n#define T_HOLE {T_HOLE}\n#define T_POINTER {T_POINTER}\n")
+        f.write(f"#define SCR_ROWS {SCR_H}\n#define VIEW_TROWS {VIEW_TH}\n#define SKY_H {SKYH}\n")
+        f.write(f"#define SPR_CLEAR 0x{SPR_CLEAR:02X}   /* transparent sprite texel */\n#define SPR_PER_BANK {SPR_PER_BANK}\n")
         f.write(f"#define NTHEMES {len(THEME_NAMES)}\n")
         f.write(f"#define POSE_BANK0 {POSEBANK0}\n#define ROM_BANKS {NBANKS}\n#define POSE_HDR (0x8000+0x{POSE_HDR:04X})\n")
         f.write(f"#define Q_FOG {Q_FOG}\n#define FLOOR_ROWS {FLOOR_ROWS}\n")
@@ -1360,7 +1456,7 @@ def main():
         f.write("extern const unsigned char scr_ops[];\nextern const unsigned int scr_op_start[NSCREENS];\n")
         f.write("extern const unsigned char scr_fld[NSCREENS * NFIELDS * 3];   /* x, y, width; x = 0xFF: absent */\n")
         f.write("extern const unsigned char scr_mm[NSCREENS];\nextern const unsigned int mm_tile[9];\n")
-        f.write(f"#define SPR_BANK {SPRBANK}\n#define SCALE_TAB (0x8000+0x{SCALE_OFF:04X})\n")
+        f.write(f"#define SPR_BANK {SPRBANK}\n#define SCALE_BANK {SCALEBANK}   /* sprite scale tables */\n")
         f.write(f"#define BB_TABLE (0x8000+0x{BB_OFF:04X})\n#define BB_DA0 ({BB_DA0})\n#define BB_DA1 {BB_DA1}\n")
         f.write(f"#define BB_DB0 ({BB_DB0})\n#define BB_DB1 {BB_DB1}\n#define BB_NA {BB_NA}\n")
         f.write(f'#define FONTCHARS "{FONTCHARS}"\n')

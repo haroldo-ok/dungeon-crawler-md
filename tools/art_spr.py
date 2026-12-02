@@ -639,3 +639,156 @@ def spr_bonepile():
         d.hair([(x, 26), (x, 27.5)], fill=DGRAY)
     d.hair([(13, 20), (15, 19.6)], fill=WHITE)
     return finish(im)
+
+
+# ============================================================================ people (NPCs)
+def _face(d, cx, cy, skin=TAN, eyes=BLACK):
+    d.ellipse([cx - 3, cy - 3, cx + 3, cy + 4], fill=skin, outline=BROWN)
+    arc(d, [cx - 2.4, cy - 2.4, cx + 2.4, cy + 3.4], 200, 250, CREAM if skin != CREAM else WHITE)   # lit brow
+    d.dot(cx - 1, cy + 0.2, eyes)                                             # small eyes
+    d.dot(cx + 2, cy + 0.2, eyes)
+    d.dot(cx - 1.5, cy + 0.2, BROWN if skin != CREAM else KHAKI)
+    d.dot(cx + 2.5, cy + 0.2, BROWN if skin != CREAM else KHAKI)
+    d.dot(cx + 0.5, cy + 1.7, BROWN if skin != CREAM else KHAKI)             # nose
+    d.hair([(cx - 0.2, cy + 3), (cx + 1.2, cy + 3)], fill=DRED if skin != CREAM else BROWN)   # mouth
+
+
+def spr_guard():
+    """an old guard in a tabard, with a spear"""
+    im, d = _spr()
+    d.line([(25, 0), (25, 31)], fill=BROWN, width=2)                          # spear shaft
+    d.hair([(24.6, 4), (24.6, 31)], fill=TAN)
+    d.polygon([(23, 4), (25, -1), (27, 4)], fill=WHITE, outline=GRAY)
+    d.hair([(25, 0), (25, 4)], fill=GRAY)
+    d.rectangle([23.5, 4, 26.5, 5], fill=DRED)                                # pennant binding
+    d.rectangle([10, 24, 13, 31], fill=DGRAY)                                 # legs
+    d.rectangle([17, 24, 20, 31], fill=DGRAY)
+    d.hair([(11, 25), (11, 29)], fill=GRAY)
+    d.hair([(18, 25), (18, 29)], fill=GRAY)
+    d.rectangle([9, 30, 13, 31], fill=BLACK)
+    d.rectangle([17, 30, 21, 31], fill=BLACK)
+    d.polygon([(8, 11), (22, 11), (23, 25), (7, 25)], fill=GRAY, outline=DGRAY)    # mail
+    for y in range(12, 25):                                                   # mail rings
+        for x in range(8, 23):
+            if (x + y) % 2 == 0:
+                d.dot(x + 0.5 * (y % 2), y + 0.5, DGRAY)
+    d.rectangle([11, 11, 19, 25], fill=DRED, outline=BROWN)                   # tabard
+    d.hair([(12, 12), (12, 24)], fill=BROWN)
+    d.line([(15, 13), (15, 22)], fill=KHAKI)                                  # the keep's cross
+    d.line([(12, 16), (18, 16)], fill=KHAKI)
+    d.hair([(15.4, 13), (15.4, 22)], fill=CREAM)
+    d.rectangle([10.5, 19.5, 19.5, 20.5], fill=BROWN)                         # belt
+    d.rectangle([14.5, 19.5, 15.5, 20.5], fill=TAN)
+    d.rectangle([22, 13, 24, 17], fill=TAN)                                   # hand on spear
+    d.hair([(22.5, 14), (24, 14)], fill=BROWN)
+    d.hair([(22.5, 15.5), (24, 15.5)], fill=BROWN)
+    _face(d, 15, 7)
+    d.polygon([(10, 5), (15, 0), (20, 5)], fill=GRAY, outline=DGRAY)          # helm
+    d.hair([(11, 4.5), (15, 0.6)], fill=WHITE)
+    d.rectangle([9.5, 4.5, 20.5, 5.5], fill=DGRAY)
+    d.line([(12, 10), (18, 10)], fill=WHITE)                                  # white moustache
+    d.hair([(12, 10.6), (13, 11.4)], fill=WHITE)
+    d.hair([(18, 10.6), (17, 11.4)], fill=WHITE)
+    d.hair([(13, 6), (14.5, 6.3)], fill=WHITE)                                # bushy brows
+    d.hair([(16, 6.3), (17.5, 6)], fill=WHITE)
+    return finish(im)
+
+
+def spr_pilgrim():
+    """Sister Mara: a hooded pilgrim with a lantern"""
+    im, d = _spr()
+    d.polygon([(9, 9), (21, 9), (25, 31), (5, 31)], fill=NAVY, outline=BLACK)      # robe
+    for x, c in ((8, BLUE), (11, BLUE), (19, BLACK), (22, BLACK)):                # folds
+        d.hair([(15 + (x - 15) * 0.5, 12), (x, 31)], fill=c)
+    d.line([(15, 12), (13, 31)], fill=BLUE)
+    d.rectangle([6, 30, 24, 31], fill=BLACK)
+    d.hair([(9, 19), (21, 19)], fill=GRAY)                                    # rope belt
+    d.line([(12, 19), (11, 24)], fill=GRAY)
+    d.ellipse([10.3, 23.5, 11.7, 25], fill=KHAKI)                             # tassel
+    d.ellipse([9, 1, 21, 13], fill=NAVY, outline=BLACK)                       # hood
+    arc(d, [9.6, 1.6, 20.4, 12.4], 190, 290, BLUE)
+    d.ellipse([10.5, 2.8, 19.5, 13], fill=BLACK)
+    d.ellipse([11.2, 3.4, 18.8, 12.6], fill=NAVY)                             # hood lining
+    _face(d, 15, 7, TAN)
+    d.hair([(12, 4.8), (18, 4.8)], fill=GRAY)                                 # wimple edge
+    d.line([(12, 15), (18, 15)], fill=GRAY)                                   # collar
+    d.hair([(12, 14.5), (18, 14.5)], fill=WHITE)
+    d.ellipse([14.3, 15.8, 15.7, 17.4], fill=KHAKI)                           # pendant
+    d.line([(20, 16), (24, 20)], fill=NAVY, width=2)                          # arm
+    d.ellipse([23.6, 19.2, 25.6, 21], fill=CREAM)                             # hand
+    d.line([(25, 20), (25, 22)], fill=DGRAY)
+    d.rectangle([23, 22, 27, 27], fill=TAN, outline=BROWN)                    # lantern
+    d.ellipse([23.8, 22.8, 26.2, 26.4], fill=CREAM)
+    d.ellipse([24.6, 23.6, 25.6, 25.4], fill=WHITE)
+    d.hair([(25, 22), (25, 27)], fill=BROWN)
+    d.rectangle([22.5, 21.5, 27.5, 22], fill=BROWN)
+    return finish(im)
+
+
+def spr_miner():
+    """Brom the dwarf: helmet lamp, big beard, pickaxe"""
+    im, d = _spr()
+    d.line([(4, 12), (10, 30)], fill=BROWN, width=2)                          # pickaxe
+    d.hair([(3.6, 12.5), (9.6, 30)], fill=TAN)
+    d.polygon([(0, 13), (4, 10), (9, 12), (4, 13)], fill=GRAY, outline=DGRAY)
+    d.hair([(1, 12.6), (4, 10.6), (8, 11.8)], fill=WHITE)
+    d.rectangle([9, 26, 14, 31], fill=DRED)                                   # boots
+    d.rectangle([17, 26, 22, 31], fill=DRED)
+    d.hair([(9, 27), (14, 27)], fill=BROWN)
+    d.hair([(17, 27), (22, 27)], fill=BROWN)
+    d.ellipse([7, 13, 24, 29], fill=BROWN, outline=DRED)                      # stout body
+    arc(d, [7.6, 13.6, 23.4, 28.4], 160, 250, TAN)
+    for x in (10, 13, 18, 21):
+        d.hair([(x, 17), (x - 0.5 + (x - 15.5) * 0.1, 27)], fill=DRED)        # jerkin seams
+    d.rectangle([8, 22, 23, 24], fill=DRED)                                   # belt
+    d.rectangle([14, 22, 17, 24], fill=KHAKI, outline=TAN)                    # buckle
+    d.rectangle([15, 22.8, 16, 23.2], fill=DRED)
+    d.ellipse([19.5, 23.5, 22.5, 27], fill=TAN, outline=BROWN)                # pouch
+    _face(d, 15, 10)
+    d.polygon([(10, 11), (21, 11), (19, 21), (15, 23), (12, 21)], fill=KHAKI, outline=TAN)   # beard
+    for x in (12.5, 14, 15.5, 17, 18.5):                                      # beard strands
+        d.hair([(x, 12.5), (15 + (x - 15.5) * 0.6, 21)], fill=TAN)
+    d.hair([(12, 13), (14.5, 12.3)], fill=CREAM)                              # moustache
+    d.hair([(16.5, 12.3), (19, 13)], fill=CREAM)
+    d.ellipse([9, 2, 22, 9], fill=KHAKI, outline=BROWN)                       # helmet
+    arc(d, [9.6, 2.6, 21.4, 8.4], 190, 270, CREAM)
+    d.rectangle([9, 7, 22, 8], fill=BROWN)
+    d.hair([(9.5, 7.3), (22, 7.3)], fill=TAN)
+    d.ellipse([13, 2, 18, 6], fill=CREAM, outline=TAN)                        # lamp
+    d.ellipse([14.2, 2.8, 16.4, 5], fill=WHITE)
+    d.dot(15, 3, WHITE)
+    return finish(im)
+
+
+def spr_ghost_knight():
+    """Sir Cedric: the pale ghost of a knight, sword point down"""
+    im, d = _spr()
+    d.polygon([(9, 10), (22, 10), (24, 24), (20, 31), (11, 31), (7, 24)], fill=SKY, outline=BLUE)   # body
+    n = noise2(SN, SN, 3 * R, 377)
+    for y in range(20 * R, SN):                                               # dissolving below
+        for x in range(SN):
+            c = im.getpixel((x, y))
+            if c in (SKY, BLUE) and n[y, x] > 0.75 - (y - 20 * R) / (12 * R) * 0.35:
+                im.putpixel((x, y), TRANSP if n[y, x] > 0.86 else PSKY)
+    for y in range(26, 32, 2):
+        d.hair([(10, y), (21, y)], fill=PSKY)                                 # fading wisps
+    d.polygon([(8, 10), (11, 10), (10, 14), (7, 13)], fill=PSKY, outline=BLUE)      # pauldrons
+    d.polygon([(20, 10), (23, 10), (24, 13), (21, 14)], fill=PSKY, outline=BLUE)
+    d.rectangle([12, 13, 19, 22], fill=PSKY, outline=BLUE)                    # breastplate
+    d.line([(15, 13), (15, 22)], fill=WHITE)
+    d.hair([(12.5, 13.5), (12.5, 21.5)], fill=WHITE)
+    d.hair([(13, 17.5), (18.5, 17.5)], fill=SKY)
+    d.ellipse([10, 1, 21, 12], fill=PSKY, outline=BLUE)                       # great helm
+    arc(d, [10.6, 1.6, 20.4, 11.4], 190, 280, WHITE)
+    d.line([(12, 6), (19, 6)], fill=NAVY)                                     # visor slit
+    for x in (13, 15, 17, 19):
+        d.hair([(x, 7.5), (x, 9.5)], fill=SKY)                                # breaths
+    d.ellipse([13.4, 5.6, 14.6, 6.6], fill=WHITE)                             # glowing eyes
+    d.ellipse([16.4, 5.6, 17.6, 6.6], fill=WHITE)
+    d.line([(15, 0), (15, 1)], fill=WHITE)
+    d.line([(26, 6), (26, 28)], fill=WHITE, width=2)                          # sword
+    d.hair([(26.6, 6), (26.6, 28)], fill=PSKY)
+    d.line([(23, 10), (29, 10)], fill=GRAY, width=2)                          # cross-guard
+    d.ellipse([25, 4, 27, 6.5], fill=GRAY)                                    # pommel
+    d.dot(26, 29, PSKY)
+    return finish(im)

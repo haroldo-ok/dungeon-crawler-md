@@ -37,6 +37,7 @@ void draw_screen(unsigned char s);
 void draw_static_hud(void);
 void draw_items(void);
 void clear_menu(void);
+void panel_row(unsigned char y);     /* an opaque bar (message / menu over the view) */
 void clear_ui(void);
 void minimap_update(void);
 void minimap_tiles(unsigned char t);
@@ -82,6 +83,14 @@ unsigned char save_valid(void);
 extern unsigned char saves_made, loads_made;
 
 /* game.c */
+void open_cell(unsigned char x, unsigned char y);
+unsigned char obj_at(unsigned char x, unsigned char y, unsigned char type);
+void mark_visited(void);
+void change_level(unsigned char l, unsigned char x, unsigned char y, unsigned char f);
+extern unsigned char last_msg, ending_pending;
+/* script.c: events and NPC talk */
+void run_script(unsigned short code, unsigned char ex, unsigned char ey);
+extern unsigned char quest_flags[4];
 void draw_inventory(void);
 void open_automap(void);
 void after_load(void);

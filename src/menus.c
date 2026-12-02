@@ -216,7 +216,7 @@ unsigned char *state_byte(unsigned short i);
 #define MAPS_LEN   LVLSTATE_LEN
 #define SRAM_ON()  sram_on()
 #define SRAM_OFF() sram_off()
-static const char MAGIC[4] = { 'M', 'D', 'G', 2 };   /* 2: 32x32 levels */
+static const char MAGIC[4] = { 'M', 'D', 'G', 3 };   /* 2: 32x32 levels, 3: quest flags */
 
 /* the save = level state + the state block, treated as one byte stream */
 static unsigned short save_len(void) { return MAPS_LEN + state_len(); }

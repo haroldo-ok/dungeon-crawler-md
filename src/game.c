@@ -51,7 +51,7 @@ static unsigned char cell(unsigned char x, unsigned char y)
 }
 
 /* open a wall / door for good: the live map plus the level's opened bits */
-static void open_cell(unsigned char x, unsigned char y)
+void open_cell(unsigned char x, unsigned char y)
 {
     unsigned short i = MAP_IDX(x, y);
     map_ram[i] = level_open[level];
@@ -85,7 +85,7 @@ static unsigned char monster_at(unsigned char x, unsigned char y)
 }
 
 /* index of a live object (any type) on this level at x,y, or 0xFF */
-static unsigned char obj_at(unsigned char x, unsigned char y, unsigned char type)
+unsigned char obj_at(unsigned char x, unsigned char y, unsigned char type)
 {
     unsigned char i;
     for (i = obj_start[level]; i < obj_start[level + 1]; i++)
@@ -95,7 +95,7 @@ static unsigned char obj_at(unsigned char x, unsigned char y, unsigned char type
     return 0xFF;
 }
 
-static void mark_visited(void)
+void mark_visited(void)
 {
     unsigned short i = MAP_IDX(px, py);
     VISITED(level)[i >> 3] |= 1 << (i & 7);
@@ -208,18 +208,17 @@ void render_and_flip(unsigned char cx, unsigned char cy, unsigned char f, unsign
 }
 
 /* ---- automap: drawn straight into the view framebuffer ---------------------- */
-static void fb_px1(unsigned char x, unsigned char y, unsigned char c)    /* x: 0..127 */
+static void fb_px1(unsigned char x, unsigned char y, unsigned char c)    /* 128x96 */
 {
-    unsigned char *p = FB_COL(x) + 4 * y;
-    *p = (x & 1) ? (*p & 0xF0) | c : (*p & 0x0F) | (c << 4);
+    FB_COL(x)[4 * y] = c * 0x11;
 }
 
-/* the automap and the logos are laid out on the SMS's 64x48 grid: one
-   SMS pixel is two of ours side by side */
+/* the logos are laid out on the SMS's 64x48 grid: one SMS pixel is 2x2 of ours */
 static void fb_px(unsigned char x, unsigned char y, unsigned char c)
 {
-    fb_px1(x << 1, y, c);
-    fb_px1((x << 1) | 1, y, c);
+    unsigned char *p = FB_COL(x << 1) + 8 * y;
+    c *= 0x11;
+    p[0] = p[1] = p[4] = p[5] = c;
 }
 
 static unsigned char map_colour(unsigned char m)    /* per texture set, from gen.c */
@@ -227,8 +226,8 @@ static unsigned char map_colour(unsigned char m)    /* per texture set, from gen
     return theme_mapcol[((unsigned short)level_theme[level] << 5) + (m & 31)];
 }
 
-/* The automap fills the view: 4x2 pixels per cell (square on screen, the
-   rows being doubled), all 32 columns and the 24 rows around you. */
+/* The automap fills the view: 4x4 pixels per cell (8x8 on screen), all 32
+   columns and the 24 rows around you. */
 #define AM_ROWS 24
 static unsigned char am_top(void)
 {
@@ -241,10 +240,9 @@ static unsigned char am_top(void)
 static void am_cell(unsigned char x, unsigned char r, unsigned char c)
 {
     unsigned char i;
-    for (i = 0; i < 4; i++) {
-        fb_px1(x * 4 + i, r * 2, c);
-        fb_px1(x * 4 + i, r * 2 + 1, c);
-    }
+    unsigned char j;
+    for (i = 0; i < 4; i++)
+        for (j = 0; j < 4; j++) fb_px1(x * 4 + i, r * 4 + j, c);
 }
 
 static void draw_automap(void)
@@ -270,10 +268,10 @@ static void draw_automap(void)
     r = py - top;
     am_cell(px, r, 3);
     switch (pf) {
-    case 0: fb_px1(px * 4 + 1, r * 2, 4); fb_px1(px * 4 + 2, r * 2, 4); break;
-    case 1: fb_px1(px * 4 + 3, r * 2, 4); fb_px1(px * 4 + 3, r * 2 + 1, 4); break;
-    case 2: fb_px1(px * 4 + 1, r * 2 + 1, 4); fb_px1(px * 4 + 2, r * 2 + 1, 4); break;
-    default: fb_px1(px * 4, r * 2, 4); fb_px1(px * 4, r * 2 + 1, 4); break;
+    case 0: fb_px1(px * 4 + 1, r * 4, 4); fb_px1(px * 4 + 2, r * 4, 4); break;
+    case 1: fb_px1(px * 4 + 3, r * 4 + 1, 4); fb_px1(px * 4 + 3, r * 4 + 2, 4); break;
+    case 2: fb_px1(px * 4 + 1, r * 4 + 3, 4); fb_px1(px * 4 + 2, r * 4 + 3, 4); break;
+    default: fb_px1(px * 4, r * 4 + 1, 4); fb_px1(px * 4, r * 4 + 2, 4); break;
     }
     present(px, py, pf, 0xFF);
 }
@@ -420,7 +418,7 @@ void after_load(void)
     redraw();
 }
 
-static void change_level(unsigned char l, unsigned char x, unsigned char y, unsigned char f)
+void change_level(unsigned char l, unsigned char x, unsigned char y, unsigned char f)
 {
     level = l;
     load_level_map(l);
@@ -448,56 +446,20 @@ static unsigned char ev_spent(unsigned char e)  /* a one-shot event that already
     return ev_once[e] && (ev_done[e >> 3] & (1 << (e & 7)));
 }
 
-static void give(unsigned char *v, unsigned char n)
-{
-    *v = *v + n > 99 ? 99 : *v + n;
-}
-
-/* runs event e; returns 0 if there was nothing to do */
+/* runs event e (its script: script.c); returns 0 if there was nothing to do */
 static unsigned char run_event(unsigned char e)
 {
-    const unsigned char *p;
-    unsigned char k, ex = ev_x[e], ey = ev_y[e], need_redraw = 0, need_inv = 0;
     if (ev_spent(e)) return 0;
     ev_done[e >> 3] |= 1 << (e & 7);
-    p = ev_script + ev_code[e];
-    for (;;) {
-        switch (*p++) {
-        case OP_MSG:
-            last_msg = *p;
-            message_id(*p++);
-            break;
-        case OP_ITEM:   give(&items[p[0]], p[1]); p += 2; need_inv = 1; break;
-        case OP_KEYS:   give(&nkeys, *p++); need_inv = 1; break;
-        case OP_GOLD:   gold += le16(p); p += 2; need_inv = 1; break;
-        case OP_HEAL:   hp = maxhp; mp = maxmp; draw_status(); break;
-        case OP_TELE:
-            px = p[0]; py = p[1]; pf = p[2]; p += 3;
-            mark_visited();
-            need_redraw = 1;
-            break;
-        case OP_STAIRS:
-            change_level(p[0], p[1], p[2], p[3]); p += 4;
-            need_inv = need_redraw = 1;          /* level name on the top line     */
-            break;
-        case OP_TAKE:
-            k = obj_at(ex, ey, 0);
-            if (k != 0xFF) obj_type[k] = 0;
-            need_redraw = 1;
-            break;
-        case OP_OPEN:   open_cell(p[0], p[1]); p += 2; need_redraw = 1; break;
-        case OP_SOUND:
-            k = *p++;
-            if (k == 0) SFX_PICKUP(); else if (k == 1) SFX_DOOR(); else SFX_MAGIC();
-            break;
-        case OP_WIN:    won = 1; ending_pending = 1; break;
-        default:        goto done;               /* OP_END */
-        }
-    }
-done:
-    if (need_inv) draw_inventory();
-    if (need_redraw) redraw();
+    run_script(ev_code[e], ev_x[e], ev_y[e]);
     return 1;
+}
+
+/* an NPC: run its talk script */
+static void talk(unsigned char i)
+{
+    clear_message();
+    run_script(obj_talk[i], obj_x[i], obj_y[i]);
 }
 
 /* the event in the wall cell ahead, if it still has something to do */
@@ -532,6 +494,10 @@ static void start_move(signed char dx, signed char dy, unsigned char base_first,
         return;
     }
     k = obj_at(nx, ny, 0);
+    if (k != 0xFF && (kind_flags[obj_type[k]] & KF_TALK) && kind == 0 && base_first) {
+        talk(k);                             /* walk into someone: talk         */
+        return;
+    }
     if (k != 0xFF && BLOCKS(obj_type[k])) {   /* a merchant or other solid prop */
         bumps++;
         k = kind_bump[obj_type[k]];
@@ -660,7 +626,10 @@ static void use_ahead(void)
     if (k != 0xFF) {
         engage(k);
         return;
-    } else if ((k = obj_at(nx, ny, 0)) != 0xFF && (kind_flags[obj_type[k]] & KF_SHOP)) {
+    } else if ((k = obj_at(nx, ny, 0)) != 0xFF && (kind_flags[obj_type[k]] & KF_TALK)) {
+        talk(k);
+        return;
+    } else if (k != 0xFF && (kind_flags[obj_type[k]] & KF_SHOP)) {
         shop();
         draw_explore_hud();
         poll_presses();
@@ -709,6 +678,7 @@ static void new_game(void)
         obj_stun[i] = 0;
     }
     for (i = 0; i < 16; i++) ev_done[i] = 0;
+    for (i = 0; i < 4; i++) quest_flags[i] = 0;
     level = START_L;
     load_level_map(level);
     px = START_X; py = START_Y; pf = START_F;
@@ -783,6 +753,7 @@ void game_main(void)
             } else if (map_open) {
                 if (pressed & (PORT_A_KEY_2 | KEY_OK)) {
                     map_open = 0;
+                    clear_message();
                     redraw();
                 } else if (pressed & (PORT_A_KEY_LEFT | PORT_A_KEY_RIGHT)) {
                     quick_mode ^= 1;

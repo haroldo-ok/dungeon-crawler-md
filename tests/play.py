@@ -6,7 +6,7 @@ fought (FIGHT, or FIRE against ghosts).  Route: secret wall -> key -> locked
 door -> stairs -> crypt -> mines (lever, rock golem) -> catacombs -> Lich King
 -> crown -> ending -> title, then the automap.  Levels, monsters and maps come
 from tools/content.py.  Screenshots go to tests/shots/play_*.png."""
-import os, sys
+import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from emu import Emu, TestFail, ROOT
@@ -134,7 +134,7 @@ def walk_to(tx, ty):
     L = C.LEVELS[cur[0]]
     m = L["map"]
     solid = {(x, y) for k, x, y in L.get("decor", []) if C.DECOR[k].get("blocks")}
-    solid |= {(x, y) for k, x, y, n in L["objects"] if C.PROPS.get(k, {}).get("blocks")}
+    solid |= {(x, y) for k, x, y, n in L["objects"] if C.PROPS.get(k, {}).get("blocks") or k in C.NPCS}
     solid |= {e["at"] for e in L["events"] if any(a[0] == "TELE" for a in e["do"])}
     doors = "DXL" if E.peek("nkeys") else "DX"
     ok = lambda x, y: (m[y][x] in C.THEMES[L["theme"]]["opens"] or m[y][x] in doors or (cur[0], x, y) in opened) \
@@ -162,6 +162,45 @@ def walk_to(tx, ty):
 def refill():
     for k in ("hp", "mp"):
         E.poke(k, 99)
+
+
+OBJS = [o for L in C.LEVELS for o in L["objects"]]
+FLAGS = json.load(open(os.path.join(ROOT, "gen", "meta.json")))["flags"]
+ITEM = {k: i for i, k in enumerate(C.CONSUMABLES)}
+
+
+def flag(name):
+    i = FLAGS[name]
+    return (E.peek(f"quest_flags+{i >> 3}") >> (i & 7)) & 1
+
+
+def item(name):
+    return E.peek(f"items+{ITEM[name]}")
+
+
+def talk_to(x, y, pages, name, snap=None):
+    """walk next to the NPC on x,y, press B facing it, then B through its
+    dialogue: pages = what to press at each later prompt ("b" for the next
+    line or YES, "no" for NO)"""
+    L = C.LEVELS[cur[0]]
+    for f in range(4):
+        ax, ay = x - DX[f], y - DY[f]
+        ch = L["map"][ay][ax]
+        if (ch in C.THEMES[L["theme"]]["opens"] and
+                not any((ax, ay) == (dx, dy) for k, dx, dy in L["decor"] if C.DECOR[k].get("blocks"))):
+            break
+    walk_to(ax, ay)
+    log(f"talk to {name}")
+    use(f)
+    for i, p in enumerate(pages):
+        E.run(30)
+        if snap and i == snap[0]:
+            shot(snap[1])                        # the dialogue box on screen
+        if p == "no":
+            E.press("down", 10)
+            p = "b"
+        E.press(p)
+    E.run(60)
 
 
 def use(f):
@@ -193,7 +232,12 @@ try:
     E.run(30)
     shot("play_start")
 
-    # ---- the keep: the secret passage, the iron key, the gardens ----
+    # ---- the keep: the old guard, the secret passage, the iron key, the gardens ----
+    pot = item("POTION")
+    talk_to(10, 8, ["b", "b", "b"], "the old guard", (0, "npc_guard_talk"))
+    eq("quest_flags", 1 << FLAGS["MET_GUARD"])
+    E.expect(item("POTION") == pot + 2, "the guard's two potions")
+    shot("npc_guard")
     walk_to(12, 5)
     log("at the hollow wall: open the secret passage")
     use(1)
@@ -217,6 +261,9 @@ try:
     stairs(LV["CRYPT"], 14, 14, 0)
     eq("music_cur", SONG["CRYPT"])
     shot("play_crypt")
+    talk_to(7, 9, ["b", "b", "b"], "Sister Mara", (1, "npc_mara_talk"))
+    E.expect(flag("MET_MARA"), "MET_MARA")
+    shot("npc_mara")
     # ---- the crypt: the silver key in the cloister, the vaults ----
     walk_to(29, 14)
     log("the silver key")
@@ -231,6 +278,28 @@ try:
     stairs(LV["MINES"], 1, 1, 2)
     eq("music_cur", SONG["MINES"])
     shot("play_mines")
+    walk_to(2, 13)                               # (over the chest by Brom first)
+    E.poke("gold", 0)                            # (enough for Brom's deal: 100,
+    E.poke("gold+1", 100)                        #  big-endian)
+    talk_to(1, 13, ["b", "b", "b", "b"], "Brom: the locket, then YES to his deal", (2, "npc_brom_ask"))
+    E.expect(flag("MET_BROM") and flag("HAVE_LOCKET") and flag("SHORTCUT"), "Brom's flags")
+    eq(f"map_ram_+0x{12 * MAPW + 8:X}", 4)        # his blast opened the shortcut to the golem
+    opened.add((cur[0], 8, 12))
+    E.expect(E.peek("gold", 2) == 70, "paid 30 gold")
+    shot("npc_brom")
+    talk_to(1, 13, ["b"], "Brom again: the shortcut is done")
+    log("back up to Mara with the locket")
+    walk_to(1, 1)
+    face(0)
+    stairs(LV["CRYPT"], 29, 29, 0)
+    eli = item("ELIXIR")
+    talk_to(7, 9, ["b", "b"], "Mara: the locket")
+    E.expect(flag("LOCKET_RETURNED") and not flag("HAVE_LOCKET"), "the locket returned")
+    E.expect(item("ELIXIR") == eli + 1, "Mara's elixir")
+    E.expect(E.peek("hp") == E.peek("maxhp"), "Mara's blessing heals")
+    walk_to(29, 29)
+    face(2)
+    stairs(LV["MINES"], 1, 1, 2)
     # ---- the mines: two levers, the golem, the deep workings ----
     walk_to(1, 11)
     log("pull the lever: the rock wall at 4,13 opens")
@@ -250,6 +319,12 @@ try:
     face(2)
     stairs(LV["CATACOMBS"], 13, 13, 3)
     shot("play_catacombs")
+    pot = item("POTION")
+    talk_to(12, 14, ["b", "b", "b"], "Sir Cedric", (0, "npc_cedric_talk"))
+    E.expect(item("POTION") == min(99, pot + 3), "Cedric's three potions")
+    E.expect(all(not (E.peek(f"obj_x+{i}") == 12 and E.peek(f"obj_y+{i}") == 14 and E.peek(f"obj_lvl+{i}") == LV["CATACOMBS"]
+                      and E.peek(f"obj_type+{i}")) for i in range(len(OBJS))), "Cedric fades away")
+    shot("npc_cedric_gone")
     # ---- the catacombs: the bone key, the lich ----
     walk_to(29, 19)
     log("the bone key")

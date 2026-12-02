@@ -53,7 +53,19 @@ static void fill_run(unsigned char x, unsigned char y, unsigned char n, unsigned
     nt_fill(x, y, n, t);
 }
 
+/* blank: see-through over the view (its rows), the background below it */
+static unsigned short blank_tile(unsigned char y)
+{
+    return y < VIEW_TROWS ? T_HOLE : T_BG;
+}
+
 void clear_row(unsigned char y)
+{
+    fill_run(0, y, 32, blank_tile(y));
+}
+
+/* an opaque bar across the screen (a message or menu shown over the view) */
+void panel_row(unsigned char y)
 {
     fill_run(0, y, 32, T_BG);
 }
@@ -105,7 +117,7 @@ void message(const char *s)
     unsigned char x, y, w;
     fld(F_S);
     x = fx; y = fy; w = fw;
-    clear_row(y); clear_row(y + 1);
+    panel_row(y); panel_row(y + 1);
     s = print_line(x, y, w, s);
     if (*s) print_line(x, y + 1, w, s);
     msg_shown = 1;
@@ -146,6 +158,7 @@ static void frame(unsigned char x0, unsigned char y0, unsigned char x1, unsigned
 }
 
 extern unsigned char mm_dirty;
+extern unsigned char map_open;     /* game.c: the automap is up */
 
 /* draw screen s from its draw list.  Other screens are drawn over the explore
    screen (rows the same as explore's are left alone), so coming from any
@@ -155,12 +168,15 @@ void draw_screen(unsigned char s)
     const unsigned char *p;
     unsigned char x, y, n;
     if (s != S_EXPLORE && cur_screen != S_EXPLORE) draw_screen(S_EXPLORE);
+    if (msg_shown) clear_message();  /* (bars over the view span the whole width) */
+    clear_menu();
     cur_screen = s;
     p = scr_ops + scr_op_start[s];
     for (;;) {
         switch (*p++) {
         case 1: clear_row(*p++); break;
-        case 2: fill_run(p[0], p[1], p[2], T_BG); p += 3; break;
+        case 2: fill_run(p[0], p[1], p[2], blank_tile(p[1])); p += 3; break;
+        case 5: fill_run(p[0], p[1], p[2], T_BG); p += 3; break;     /* a panel */
         case 3: frame(p[0], p[1], p[2], p[3]); p += 4; break;
         case 4:
             x = p[0]; y = p[1]; n = p[2]; p += 3;
@@ -225,7 +241,7 @@ void draw_explore_hud(void)
 void draw_static_hud(void)
 {
     unsigned char y;
-    for (y = 0; y < 24; y++) clear_row(y);
+    for (y = 0; y < SCR_ROWS; y++) clear_row(y);
     cur_screen = S_EXPLORE;
     draw_explore_hud();
 }
@@ -262,6 +278,13 @@ void minimap_update(void)
     unsigned char r, c;
     unsigned short t[MM_W];
     if (!scr_mm[cur_screen]) return;
+    if (map_open) {                  /* the automap fills the view: no minimap over it */
+        if (mm_dirty != 2) {
+            for (r = 0; r < MM_H; r++) nt_fill(MM_X, MM_Y + r, MM_W, T_HOLE);
+            mm_dirty = 2;
+        }
+        return;
+    }
     if (!mm_dirty && px == mm_x && py == mm_y && pf == mm_f) return;
     mm_dirty = 0; mm_x = px; mm_y = py; mm_f = pf;
     for (r = 0; r < MM_H; r++) {

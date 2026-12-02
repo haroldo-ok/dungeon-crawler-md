@@ -13,6 +13,8 @@ matching code change.  To add content:
   * an event     -> add to a level's "events" (helpers below, or a raw dict
                     with a list of actions).
   * scenery      -> add to DECOR and place it in a level's "decor".
+  * a person     -> add to NPCS (sprite + talk script) and place it in a
+                    level's "objects"; quests are flags set and tested there.
   * screen layout -> tools/screens.txt.
 
 `python3 tools/gen.py --check` validates everything (map reachability, event
@@ -21,7 +23,7 @@ tools/balance.py simulates every battle on the critical path.
 
 Art: textures and sprites are numpy arrays of palette indices, painted by the
 functions in tools/art.py (textures: tools/art_hd.py), or loaded from PNGs
-with load_png("file.png") (walls 64x64, floors/ceilings 32x32, skies 128x24,
+with load_png("file.png") (walls 64x64, floors/ceilings 32x32, skies 128x48,
 sprites 64x64 (tools/art_spr.py); magenta is transparent in sprites).
 """
 from art import *
@@ -35,7 +37,7 @@ from art import *
 #   flats   name -> 32x32 floor/ceiling texture, up to 5
 #   opens   map char -> (floor flat, ceiling flat or None = open sky);
 #           at most 4 different floors and 3 different ceilings
-#   sky     128x24 sky (one 90 degree period), seen where a cell has no ceiling
+#   sky     128x48 sky (one 90 degree period), seen where a cell has no ceiling
 #   open_as the open char a door / secret wall turns into once opened
 THEMES = {
     "KEEP": dict(
@@ -118,13 +120,71 @@ MONSTERS = {
 }
 
 # things in the world that are not monsters
-# blocks: you can't walk through it.  shop: button 1 opens the level's shop.
+# blocks: you can't walk through it.  shop: button B opens the level's shop.
 PROPS = {
     "KEY": dict(sprite=spr_key(), size="small"),
     "CHEST": dict(sprite=spr_chest(), size="low"),
     "MERCHANT": dict(sprite=spr_merchant(), size="standing", blocks=True, shop=True,
                      bump="THE MERCHANT SMILES.|PRESS B TO TRADE"),
     "CROWN": dict(sprite=spr_crown(), size="small"),
+}
+
+# ============================================================================ people
+# NPCs stand where a level's "objects" puts them, block the way, and talk when
+# you walk into them or press B facing them.  "talk" is a script: the event
+# actions (below) plus the dialogue ones:
+#   ("SAY", text)                  a line of dialogue; waits for B
+#   ("ASK", text, yes, no)         a YES / NO question; yes / no are action lists
+#   ("IF", cond, then, else)       cond: ("FLAG", name), ("ITEM", id, n),
+#                                  ("KEYS", n), ("GOLD", n), ("NOT", cond)
+#   ("SET", flag) ("CLEAR", flag)  quest flags: any UPPERCASE name, saved
+#   ("PAY", n) ("TAKEITEM", id, n) take gold / items
+#   ("SHOP",)                      trade with this level's shop
+#   ("TAKE",)                      the NPC leaves for good
+# Scripts run for the level the NPC stands on (OPEN, TELE work there).
+NPCS = {
+    "GUARD": dict(name="OLD GUARD", sprite=spr_guard(), size="standing", talk=[
+        ("IF", ("NOT", ("FLAG", "MET_GUARD")), [
+            ("SAY", "OLD GUARD: WELCOME, HERO.|FEW COME THIS WAY NOW."),
+            ("SAY", "THE LICH KING TOOK OUR|CROWN AND FLED BELOW."),
+            ("SAY", "TAKE THESE POTIONS. YOU|WILL NEED THEM."),
+            ("ITEM", "POTION", 2), ("SOUND", "PICKUP"), ("SET", "MET_GUARD")],
+         [("IF", ("KEYS", 1),
+           [("SAY", "THAT KEY OPENS THE DOOR|TO THE OLD GARDENS. GO!")],
+           [("SAY", "THE EAST WALL OF THE HALL|SOUNDS HOLLOW, THEY SAY.")])])]),
+    "MARA": dict(name="SISTER MARA", sprite=spr_pilgrim(), size="standing", talk=[
+        ("IF", ("FLAG", "LOCKET_RETURNED"),
+         [("SAY", "MARA: BROM LIVES! MAY THE|LIGHT GUIDE YOU, FRIEND.")],
+         [("IF", ("FLAG", "HAVE_LOCKET"), [
+             ("SAY", "MARA: MY BROTHER'S LOCKET!|THEN HE LIVES!"),
+             ("SAY", "TAKE MY BLESSING, AND|THIS ELIXIR. BLESS YOU."),
+             ("HEAL",), ("ITEM", "ELIXIR", 1), ("SOUND", "MAGIC"),
+             ("CLEAR", "HAVE_LOCKET"), ("SET", "LOCKET_RETURNED")],
+          [("IF", ("NOT", ("FLAG", "MET_MARA")), [
+              ("SAY", "SISTER MARA: I CAME HERE|TO PRAY FOR MY BROTHER."),
+              ("SAY", "BROM WORKED THE OLD MINES|BELOW. HE NEVER CAME UP."),
+              ("SAY", "IF YOU FIND HIM, TELL ME.|I WILL WAIT HERE."),
+              ("SET", "MET_MARA")],
+           [("SAY", "MARA: BROM IS SOMEWHERE|IN THE MINES BELOW...")])])])]),
+    "BROM": dict(name="BROM", sprite=spr_miner(), size="low", talk=[
+        ("IF", ("NOT", ("FLAG", "MET_BROM")), [
+            ("SAY", "BROM: A LIVING SOUL! THE|GOLEM TRAPPED ME HERE."),
+            ("SAY", "TAKE MY LOCKET TO MY|SISTER MARA. SHE'LL KNOW."),
+            ("SOUND", "PICKUP"), ("SET", "HAVE_LOCKET"), ("SET", "MET_BROM")]),
+        ("IF", ("FLAG", "SHORTCUT"),
+         [("SAY", "BROM: MIND THE GOLEM,|FRIEND. HIT IT HARD.")],
+         [("ASK", "FOR 30 GOLD I'LL BLAST A|WAY TO THE GOLEM. DEAL?",
+           [("IF", ("GOLD", 30),
+             [("PAY", 30), ("OPEN", 8, 12), ("SET", "SHORTCUT"), ("SOUND", "DOOR"),
+              ("SAY", "BOOM! THE WALL BY THE|RAILS IS GONE.")],
+             [("SAY", "YOU'RE SHORT. COME BACK|WITH 30 GOLD.")])],
+           [("SAY", "SUIT YOURSELF. THERE'S A|LEVER WEST, IF IT WORKS.")])])]),
+    "CEDRIC": dict(name="SIR CEDRIC", sprite=spr_ghost_knight(), size="standing", talk=[
+        ("SAY", "SIR CEDRIC: I FELL TO THE|LICH KING LONG AGO."),
+        ("SAY", "HIS SOUL FIRE BURNS. HERE,|MY LAST GIFT TO THE LIVING."),
+        ("HEAL",), ("ITEM", "POTION", 3), ("SOUND", "MAGIC"),
+        ("SAY", "NOW GO, AND END HIS REIGN.|I CAN REST AT LAST..."),
+        ("TAKE",)]),
 }
 
 # decorations: scenery drawn like props, but fixed in place and kept in ROM
@@ -172,7 +232,7 @@ PLAYER = dict(hp=24, mp=6, atk=6, df=2, keys=0,
 
 # ============================================================================ events
 # An event sits on a cell.  On an open cell it runs when you step there; on a
-# wall cell (stairs, a lever) when you walk into it or press 1 facing it.
+# wall cell (stairs, a lever) when you walk into it or press B facing it.
 # once=True events run a single time.  Actions:
 #   ("MSG", text)               show a message ('|' = line break)
 #   ("ITEM", id, n)             give n of a consumable
@@ -204,7 +264,7 @@ def spring(x, y, text):
 
 # ============================================================================ levels
 # map: 32x32.  Wall chars come from the theme, plus 'D' door, 'L' locked door
-# (needs a key), 'S' stairs, 'X' secret wall (press 1 to open).
+# (needs a key), 'S' stairs, 'X' secret wall (press B to open).
 # objects: (kind, x, y, n) - n = group size for monsters (1-3).
 # decor: (kind, x, y) - scenery from DECOR.
 # shop: what a merchant on this level sells.
@@ -265,7 +325,7 @@ LEVELS = [
                  stairs(26, 30, "CRYPT", 14, 14, 0, "YOU DESCEND INTO THE|CRYPT...")],
          objects=[("KEY", 14, 1, 1), ("CHEST", 3, 3, 1), ("CHEST", 14, 12, 1),
                   ("SKEL", 6, 13, 1), ("SKEL", 11, 11, 2), ("BAT", 1, 10, 2), ("BAT", 10, 7, 3),
-                  ("SKEL", 13, 2, 1), ("MERCHANT", 12, 9, 1),
+                  ("SKEL", 13, 2, 1), ("MERCHANT", 12, 9, 1), ("GUARD", 10, 8, 1),
                   ("CHEST", 18, 2, 1), ("CHEST", 17, 14, 1), ("CHEST", 29, 13, 1), ("SKEL", 24, 8, 2),
                   ("SKEL", 20, 13, 1), ("BAT", 27, 3, 2),
                   ("CHEST", 9, 23, 1), ("KEY", 1, 25, 1), ("BAT", 8, 18, 2), ("BAT", 24, 18, 3),
@@ -338,7 +398,7 @@ LEVELS = [
                  stairs(29, 30, "MINES", 1, 1, 2, "A NARROW STAIR WINDS DOWN|INTO THE OLD MINES...")],
          objects=[("CHEST", 1, 7, 1), ("CHEST", 12, 9, 1), ("MERCHANT", 13, 9, 1),
                   ("GHOST", 13, 7, 1), ("GHOST", 3, 11, 2), ("SKEL", 6, 1, 2), ("BAT", 14, 4, 3),
-                  ("SKEL", 8, 13, 2), ("GHOST", 10, 3, 1),
+                  ("SKEL", 8, 13, 2), ("GHOST", 10, 3, 1), ("MARA", 7, 9, 1),
                   ("CHEST", 17, 1, 1), ("CHEST", 29, 2, 1), ("KEY", 29, 14, 1), ("SKEL", 22, 8, 2),
                   ("BAT", 19, 3, 2), ("GHOST", 26, 13, 2),
                   ("CHEST", 25, 19, 1), ("CHEST", 1, 29, 1), ("SKEL", 13, 17, 3), ("GHOST", 5, 23, 1),
@@ -407,7 +467,7 @@ LEVELS = [
                  stairs(26, 31, "CATACOMBS", 13, 13, 3, "STEPS CUT IN THE ROCK|LEAD DOWN TO THE DEAD...")],
          objects=[("MERCHANT", 13, 13, 1), ("GOLEM", 5, 13, 1), ("CHEST", 14, 3, 1), ("CHEST", 2, 13, 1),
                   ("SLIME", 7, 3, 2), ("SLIME", 9, 8, 3), ("SLIME", 1, 9, 1), ("BAT", 14, 8, 2),
-                  ("SPIDER", 10, 1, 1),
+                  ("SPIDER", 10, 1, 1), ("BROM", 1, 13, 1),
                   ("CHEST", 21, 13, 1), ("CHEST", 30, 1, 1), ("SPIDER", 24, 4, 2), ("SLIME", 19, 11, 2),
                   ("SPIDER", 27, 9, 1), ("BAT", 22, 7, 3),
                   ("CHEST", 13, 30, 1), ("BAT", 16, 18, 3), ("SLIME", 9, 22, 3), ("SPIDER", 23, 25, 2),
@@ -471,7 +531,7 @@ LEVELS = [
                                                   ("SOUND", "PICKUP")])],
          objects=[("CROWN", 1, 2, 1), ("LICH", 2, 2, 1), ("CHEST", 3, 9, 1), ("CHEST", 14, 3, 1),
                   ("SPIDER", 13, 9, 2), ("SPIDER", 5, 11, 3), ("SPIDER", 9, 1, 2),
-                  ("GHOST", 1, 13, 2), ("SKEL", 9, 5, 3), ("SKEL", 3, 7, 2), ("BAT", 14, 5, 3),
+                  ("GHOST", 1, 13, 2), ("SKEL", 9, 5, 3), ("SKEL", 3, 7, 2), ("BAT", 14, 5, 3), ("CEDRIC", 12, 14, 1),
                   ("CHEST", 24, 2, 1), ("CHEST", 30, 1, 1), ("GHOST", 22, 10, 2), ("SKEL", 28, 5, 3),
                   ("SPIDER", 19, 13, 2),
                   ("KEY", 29, 19, 1), ("CHEST", 19, 17, 1), ("CHEST", 13, 27, 1), ("SKEL", 9, 19, 3),

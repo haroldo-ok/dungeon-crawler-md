@@ -26,23 +26,20 @@ static inline unsigned short le16(const unsigned char *p)
 #define LE16(p) le16(p)
 
 /* ---- RAM (was a fixed Z80 RAM map) ------------------------------------------
-   The view is 128x48 logical pixels, drawn straight into Genesis tile format:
-   16x6 tiles, column-major (tile = tx*6 + ty), one tile row per logical row.
-   The VDP shows every row twice (an H-interrupt steps plane B's vertical
-   scroll, md.c), so on screen it is 128x96 with 1x2 pixels.
-   Pixel (x, y) is a nibble of FB_COL(x)[4*y]: the high one for even x, the
-   low one for odd x.  Wall, floor, ceiling and sky texels are stored once,
-   doubled (colour * 0x11): a single column masks its nibble (0xF0 even x,
-   0x0F odd x) and ORs it into a buffer that is cleared every frame; a column
-   pair (or the half-detail view) writes the byte as is.  Sprites keep the
-   SMS's parity copies and mask-replace.  Two buffers: one is drawn while the
+   The view is 128x96 logical pixels, drawn straight into Genesis tile format
+   with every pixel two screen pixels wide: one byte (both nibbles the same
+   colour) per pixel, 32x12 tiles, column-major (tile = tx*12 + ty), one tile
+   row per logical row.  The VDP shows every row twice (an H-interrupt steps
+   plane B's vertical scroll, md.c), so on screen it is 256x192, full width,
+   with 2x2 pixels.  Pixel (x, y) is the byte FB_COL(x)[4*y].  Wall, floor,
+   ceiling, sky and sprite texels are stored doubled (colour * 0x11), so the
+   renderer copies bytes: no masks.  Two buffers: one is drawn while the
    VInt DMAs the other. */
-#define VIEW_BYTES 3072
+#define VIEW_BYTES (VIEW_TILES * 32)
 extern unsigned char view_buf[2][VIEW_BYTES];
 extern unsigned char *fb_cur;
 extern unsigned char fb_idx;
-#define FB_COL(x) (fb_cur + (unsigned short)((x) >> 3) * 192 + (((x) & 7) >> 1))
-#define SPR_CLEAR 0xFF               /* transparent sprite texel */
+#define FB_COL(x) (fb_cur + (unsigned short)((x) >> 2) * (VIEW_H * 4) + ((x) & 3))
 
 extern unsigned char cell_fc[512], cell_w[256];
 #define CELL_FP(i) cell_fc[2 * (i)]       /* floor: flat*4 + facing (1 KiB units)  */

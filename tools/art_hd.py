@@ -2,7 +2,7 @@
 art.py, replacing the SMS-sized painters of the same names).
 
 R = texels per SMS texel.  Walls are 32R x 32R (64x64), floors/ceilings
-16R x 16R (32x32), skies 128 x 24 (one texel per view column over 90 deg).
+16R x 16R (32x32), skies 128 x 48 (one texel per view column over 90 deg).
 Every texture keeps the SMS design in world units (a brick is still a
 quarter of a wall high), drawn natively at the higher resolution: noise and
 ordered dithering at full resolution, one-texel mortar, grout and plank
@@ -18,7 +18,7 @@ from art import (PAL, DARK, BAYER4, pick, TRANSP, BLACK, DGRAY, GRAY, WHITE, DRE
 R = 2
 WN = 32 * R            # wall size
 FN = 16 * R            # floor / ceiling size
-SKY_W, SKY_H = 128, 24
+SKY_W, SKY_H = 128, 48
 
 
 def noise2(w, h, scale, seed, wrapx=True, scale_y=None):
@@ -711,66 +711,67 @@ def tex_low_ceil():
     return t
 
 
-# ---- skies (128 x 24: one texel per view column over 90 degrees) -------------------------
+# ---- skies (128 x 48: one texel per view column over 90 degrees, one per row) -----------
+# Painted at 48 rows; ys = y / 2 is the height in the SMS's 24-row sky.
 def tex_sky():
     W, H = SKY_W, SKY_H
-    n = noise2(W, H, 16, 4242, scale_y=8)
-    n2 = noise2(W, H, 8, 4243, scale_y=4)
-    n3 = noise2(W, H, 3, 4244, scale_y=2)
+    n = noise2(W, H, 16, 4242, scale_y=16)
+    n2 = noise2(W, H, 8, 4243, scale_y=8)
+    n3 = noise2(W, H, 3, 4244, scale_y=4)
     t = np.zeros((H, W), dtype=int)
     for y in range(H):
+        ys = y / 2.0
         for x in range(W):
-            c = pick([NAVY, BLUE, SKY, PSKY], y / 23.0 * 1.05, x, y)
-            cl = n[y, x] * 0.65 + n2[y, x] * 0.35 + n3[y, x] * 0.15 - (0.62 - 0.25 * abs(y - 9) / 12.0)
+            c = pick([NAVY, BLUE, SKY, PSKY], ys / 23.0 * 1.05, x, y)
+            cl = n[y, x] * 0.65 + n2[y, x] * 0.35 + n3[y, x] * 0.15 - (0.62 - 0.25 * abs(ys - 9) / 12.0)
             if cl > 0.18:
                 c = pick([SKY, PSKY, CREAM, WHITE], (cl - 0.18) * 2.2, x, y)
             hh = 21 + 2.5 * (math.sin(x * 2 * math.pi / W * 2) * 0.5 + 0.5) + 0.6 * math.sin(x * 0.9)
-            if y >= hh:                                                         # distant hills
-                c = DGREEN if y >= 23 or (x + y) & 1 else GREEN
+            if ys >= hh:                                                        # distant hills
+                c = DGREEN if ys >= 23 or (x + y) & 1 else GREEN
             t[y, x] = c
     return t
 
 
 def tex_night_sky():
     W, H = SKY_W, SKY_H
-    n = noise2(W, H, 16, 4300, scale_y=8)
+    n = noise2(W, H, 16, 4300, scale_y=16)
     r = random.Random(77)
     t = np.zeros((H, W), dtype=int)
     for y in range(H):
         for x in range(W):
-            t[y, x] = pick([BLACK, NAVY, NAVY, BLUE], y / 23.0 * 0.9 + n[y, x] * 0.15, x, y)
-    for _ in range(52):
-        x, y = r.randrange(W), r.randrange(18)
+            t[y, x] = pick([BLACK, NAVY, NAVY, BLUE], y / 2.0 / 23.0 * 0.9 + n[y, x] * 0.15, x, y)
+    for _ in range(80):
+        x, y = r.randrange(W), r.randrange(36)
         t[y, x] = WHITE if r.random() < 0.4 else PSKY
     for x in range(W):                                                         # tree line
-        h = 20 + int(2.5 * (math.sin(x * 0.35) * 0.5 + 0.5) + (x * 7 % 9 == 0) + 0.8 * math.sin(x * 1.7))
-        for y in range(max(0, h), H):
+        h = 20 + 2.5 * (math.sin(x * 0.35) * 0.5 + 0.5) + (x * 7 % 9 == 0) + 0.8 * math.sin(x * 1.7)
+        for y in range(max(0, int(h * 2)), H):
             t[y, x] = BLACK
     return t
 
 
 def tex_dusk_sky():
     W, H = SKY_W, SKY_H
-    n = noise2(W, H, 16, 4400, scale_y=8)
-    n3 = noise2(W, H, 4, 4401, scale_y=2)
+    n = noise2(W, H, 16, 4400, scale_y=16)
+    n3 = noise2(W, H, 4, 4401, scale_y=4)
     t = np.zeros((H, W), dtype=int)
     for y in range(H):
+        ys = y / 2.0
         for x in range(W):
-            c = pick([NAVY, DRED, BROWN, TAN, KHAKI], y / 23.0 * 1.05 + n[y, x] * 0.12, x, y)
+            c = pick([NAVY, DRED, BROWN, TAN, KHAKI], ys / 23.0 * 1.05 + n[y, x] * 0.12, x, y)
             cl = n[y, x] * 0.8 + n3[y, x] * 0.3
-            if 6 <= y <= 12 and cl > 0.72:
+            if 6 <= ys <= 12 and cl > 0.72:
                 c = DGRAY if cl > 0.82 else DRED                               # dark clouds
             t[y, x] = c
     for x in range(W):                                                         # crags
-        h = 19 + int(4 * abs(math.sin(x * 0.105)) * (0.6 + 0.4 * math.sin(x * 0.45)))
-        for y in range(h, H):
+        h = 19 + 4 * abs(math.sin(x * 0.105)) * (0.6 + 0.4 * math.sin(x * 0.45))
+        for y in range(int(h * 2), H):
             t[y, x] = BLACK
     return t
 
 
-
-
 def load_png(path, transparent=(255, 0, 255)):
     """an image as palette indices (nearest colour; magenta = transparent).
-    Walls 64x64, flats 32x32, skies 128x24, sprites 64x64."""
+    Walls 64x64, flats 32x32, skies 128x48, sprites 64x64."""
     return art.load_png(path, transparent)

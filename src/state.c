@@ -9,6 +9,7 @@
 unsigned char level, px, py, pf;     /* level, resting cell, facing (0 N,1 E,2 S,3 W) */
 unsigned char hp, maxhp, mp, maxmp, plv, patk, pdef;
 unsigned char items[NCONS], nkeys, weapon, armor;
+unsigned char quest_flags[4];        /* NPC / quest flags (content: SET, IF FLAG) */
 unsigned short xp, gold;
 unsigned char won, quick_mode;
 unsigned char obj_type[NOBJ], obj_lvl[NOBJ], obj_x[NOBJ], obj_y[NOBJ], obj_n[NOBJ], obj_stun[NOBJ];
@@ -17,7 +18,7 @@ unsigned char ev_done[16];
 #define F(v) { (unsigned char *)&(v), sizeof(v) }
 static const struct { unsigned char *p; unsigned short n; } FIELDS[] = {
     F(level), F(px), F(py), F(pf), F(hp), F(maxhp), F(mp), F(maxmp), F(plv), F(patk), F(pdef),
-    F(items), F(nkeys), F(weapon), F(armor), F(xp), F(gold), F(won), F(quick_mode),
+    F(items), F(nkeys), F(weapon), F(armor), F(quest_flags), F(xp), F(gold), F(won), F(quick_mode),
     F(obj_type), F(obj_lvl), F(obj_x), F(obj_y), F(obj_n), F(obj_stun), F(ev_done),
 };
 #define NF (sizeof(FIELDS) / sizeof(FIELDS[0]))
